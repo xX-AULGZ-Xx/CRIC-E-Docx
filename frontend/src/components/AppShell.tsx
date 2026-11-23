@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { ServerAuthContext } from "@/lib/serverAuth";
 import {
   BarChart3,
   Bell,
@@ -66,16 +67,26 @@ interface NavGroup {
   items: NavEntry[];
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  initialAuth,
+}: {
+  children: React.ReactNode;
+  initialAuth?: ServerAuthContext;
+}) {
   const pathname = usePathname();
+  const router = useRouter();
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [activeIdentifier, setActiveIdentifier] = useState<string>("");
-  const [me, setMe] = useState<UserProfile | null>(null);
-  const [authSource, setAuthSource] = useState<string>("");
-  const [authDevMode, setAuthDevMode] = useState<boolean>(false);
-  const [authLoaded, setAuthLoaded] = useState<boolean>(false);
-  const [clientConfigured, setClientConfigured] = useState<boolean>(true);
+  const [me, setMe] = useState<UserProfile | null>(initialAuth?.initialUser ?? null);
+  const [authSource, setAuthSource] = useState<string>(initialAuth?.initialAuthSource ?? "");
+  const [authDevMode, setAuthDevMode] = useState<boolean>(initialAuth?.initialAuthDevMode ?? false);
+  const [authLoaded, setAuthLoaded] = useState<boolean>(Boolean(initialAuth?.hydratedFromServer));
+  const [clientConfigured, setClientConfigured] = useState<boolean>(
+    initialAuth?.initialClientConfigured ?? true
+  );
   const [loggingOut, setLoggingOut] = useState<boolean>(false);
+  const lastSyncAtRef = useRef<number>(initialAuth?.hydratedFromServer ? Date.now() : 0);
 
   const [collapsed, setCollapsed] = useState<boolean>(false);
   const [mobileOpen, setMobileOpen] = useState<boolean>(false);
@@ -155,21 +166,67 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }
         }
       } finally {
+        lastSyncAtRef.current = Date.now();
         setAuthLoaded(true);
       }
     };
     load();
+
     const handler = () => {
       setActiveIdentifier(getActiveUserEmail());
       load();
     };
     window.addEventListener("cric-user-changed", handler);
     window.addEventListener("cric-profile-updated", handler);
+
+    // Cross-tab SSO sync (smooth refresh without full window.location.reload)
+    let channel: BroadcastChannel | null = null;
+    const handleCrossTabSync = () => {
+      load().then(() => {
+        window.dispatchEvent(new Event("cric-profile-updated"));
+        router.refresh();
+      });
+    };
+
+    try {
+      if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+        channel = new BroadcastChannel("cric_sso_channel");
+        channel.onmessage = (event) => {
+          const type = event.data?.type;
+          if (type === "LOGIN" || type === "SSO_LOGIN" || type === "LOGOUT" || type === "ROLE_CHANGE") {
+            handleCrossTabSync();
+          }
+        };
+      }
+    } catch {
+      // ignore BroadcastChannel error
+    }
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === "cric_sso_login_event" || e.key === "cric_sso_logout_event" || e.key === "cric_user_email") {
+        handleCrossTabSync();
+      }
+    };
+    window.addEventListener("storage", handleStorage);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        const elapsed = Date.now() - lastSyncAtRef.current;
+        if (elapsed >= 30_000) {
+          load();
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
     return () => {
+      if (channel) channel.close();
       window.removeEventListener("cric-user-changed", handler);
       window.removeEventListener("cric-profile-updated", handler);
+      window.removeEventListener("storage", handleStorage);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, []);
+  }, [pathname, router]);
 
   useEffect(() => {
     setMobileOpen(false);

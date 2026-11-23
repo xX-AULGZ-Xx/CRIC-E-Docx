@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { IBM_Plex_Sans_Thai, Sarabun } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
+import { getServerAuthContext } from "@/lib/serverAuth";
 
 const ibmPlexSansThai = IBM_Plex_Sans_Thai({
   weight: ["400", "500", "600", "700"],
@@ -22,11 +23,13 @@ export const metadata: Metadata = {
   description: "ระบบร่าง ตรวจทาน เสนอลงนาม และทะเบียนคุมหนังสือราชการออนไลน์ตามระเบียบงานสารบรรณ พ.ศ. ๒๕๒๖",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const initialAuth = await getServerAuthContext();
+
   return (
     <html lang="th" className={`${ibmPlexSansThai.variable} ${sarabun.variable}`}>
       <body className={`${ibmPlexSansThai.className} min-h-screen antialiased`}>
-        <AppShell>{children}</AppShell>
+        <AppShell initialAuth={initialAuth}>{children}</AppShell>
       </body>
     </html>
   );

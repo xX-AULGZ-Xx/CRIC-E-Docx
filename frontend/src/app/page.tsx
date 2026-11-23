@@ -154,21 +154,47 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
+    let lastSyncAt = Date.now();
     loadDashboard(false);
-    const handler = () => loadDashboard(false);
+    const handler = () => {
+      lastSyncAt = Date.now();
+      loadDashboard(true);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastSyncAt >= 30_000) {
+        lastSyncAt = Date.now();
+        loadDashboard(true);
+      }
+    };
     window.addEventListener("cric-user-changed", handler);
     window.addEventListener("cric-profile-updated", handler);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       window.removeEventListener("cric-user-changed", handler);
       window.removeEventListener("cric-profile-updated", handler);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [loadDashboard]);
 
   if (loading && !summary && !isGuest) {
     return (
-      <div className="ledger-panel flex items-center justify-center gap-2 p-12 text-sm text-[#475569]">
-        <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8]" />
-        กำลังโหลดภาพรวมแดชบอร์ด...
+      <div className="space-y-4 animate-pulse" aria-label="กำลังโหลดภาพรวมแดชบอร์ด">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="ledger-panel p-4 space-y-2">
+              <div className="h-3 w-24 rounded bg-slate-200" />
+              <div className="h-7 w-14 rounded bg-slate-200" />
+            </div>
+          ))}
+        </div>
+        <div className="ledger-panel p-5 space-y-3">
+          <div className="h-4 w-48 rounded bg-slate-200" />
+          <div className="space-y-2 pt-2">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-12 w-full rounded bg-slate-100" />
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
