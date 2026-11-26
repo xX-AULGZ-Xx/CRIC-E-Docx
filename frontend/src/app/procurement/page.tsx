@@ -133,11 +133,19 @@ export default function ProcurementBundlePage() {
         })
         .catch(() => {});
     };
+    const loadMyCourses = () => {
+      api.listCourses(true).then((res) => setCourses(res.courses)).catch(() => {});
+    };
+    const handleUserChanged = () => {
+      setSelectedCourseId("");
+      applyMyProfile();
+      loadMyCourses();
+    };
     applyMyProfile();
-    window.addEventListener("cric-user-changed", applyMyProfile);
+    window.addEventListener("cric-user-changed", handleUserChanged);
     window.addEventListener("cric-profile-updated", applyMyProfile);
     api.listUsers().then((res) => setUsers(res.users)).catch(() => {});
-    api.listCourses(false).then((res) => setCourses(res.courses)).catch(() => {});
+    loadMyCourses();
     api.getPublicSettings().then((pub) => {
       if (typeof pub.ai_copilot_enabled === "boolean") {
         setAiCopilotEnabled(pub.ai_copilot_enabled);

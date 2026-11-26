@@ -23,6 +23,7 @@ import {
 import { DocumentPreviewPanel } from "@/components/DocumentPreviewPanel";
 import { NumericInput } from "@/components/NumericInput";
 import { ResponsivePreviewModal } from "@/components/ResponsivePreviewModal";
+import { WeeklyPlanTable } from "@/components/teaching/WeeklyPlanTable";
 import { TimetableImportPanel } from "@/components/TimetableImportPanel";
 import {
   api,
@@ -319,7 +320,7 @@ export default function TeachingStudioPage() {
 
   async function loadCourses() {
     try {
-      const res = await api.listCourses(false);
+      const res = await api.listCourses(true, true);
       setCourses(res.courses);
     } catch {
       // ignore
@@ -381,11 +382,16 @@ export default function TeachingStudioPage() {
         })
         .catch(() => {});
     };
+    const handleUserChanged = () => {
+      setSelectedCourseId("");
+      applyMyProfile();
+      loadCourses();
+    };
     applyMyProfile();
-    window.addEventListener("cric-user-changed", applyMyProfile);
+    window.addEventListener("cric-user-changed", handleUserChanged);
     window.addEventListener("cric-profile-updated", applyMyProfile);
     return () => {
-      window.removeEventListener("cric-user-changed", applyMyProfile);
+      window.removeEventListener("cric-user-changed", handleUserChanged);
       window.removeEventListener("cric-profile-updated", applyMyProfile);
     };
   }, []);
@@ -398,6 +404,27 @@ export default function TeachingStudioPage() {
       setDeptHeadName((prev) => prev || headUser.full_name);
     }
   }, [normDept, users]);
+
+  async function applyCourseById(id: string) {
+    if (!id) {
+      setSelectedCourseId("");
+      return;
+    }
+    const local = courses.find((c) => c.id === id);
+    if (local && (local.weekly_plan_json || local.weekly_plan || local.objectives_json)) {
+      applyCourseToForm(local);
+      return;
+    }
+    try {
+      const res = await api.getCourse(id);
+      if (res.course) {
+        setCourses((prev) => prev.map((c) => (c.id === id ? res.course : c)));
+        applyCourseToForm(res.course);
+      }
+    } catch {
+      if (local) applyCourseToForm(local);
+    }
+  }
 
   function applyCourseToForm(c: CourseRecord) {
     setSelectedCourseId(c.id || "");
@@ -801,11 +828,21 @@ export default function TeachingStudioPage() {
     setMsg("");
     try {
       const { docType, payload, subject } = buildTeachingRequest();
-      const saveRes = await api.saveTeachingBundle(docType, payload, "ฝว.", subject, savedDocId || undefined);
+      const shouldConvertPdf = !renderResult;
+      const saveRes = await api.saveTeachingBundle(
+        docType,
+        payload,
+        "ฝว.",
+        subject,
+        savedDocId || undefined,
+        shouldConvertPdf
+      );
       setSavedDocId(saveRes.document.id);
-      setRenderResult(saveRes.render);
-      setActiveFileIdx(0);
-      setPreviewVersion((v) => v + 1);
+      if (saveRes.render.bundle_files?.some((f) => f.page_image_urls && f.page_image_urls.length > 0)) {
+        setRenderResult(saveRes.render);
+        setActiveFileIdx(0);
+        setPreviewVersion((v) => v + 1);
+      }
       if (submitAfterSave) {
         await api.submitBundle(saveRes.document.id, reviewerEmail || null, approverEmail);
         setMsg(`ส่ง "${subject}" เข้าคิวตรวจลงนาม (/approvals) เรียบร้อยแล้ว`);
@@ -918,10 +955,7 @@ export default function TeachingStudioPage() {
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <select
                     value={selectedCourseId}
-                    onChange={(e) => {
-                      const found = courses.find((c) => c.id === e.target.value);
-                      if (found) applyCourseToForm(found);
-                    }}
+                    onChange={(e) => applyCourseById(e.target.value)}
                     className="ledger-input w-full min-w-0 flex-1 py-1.5 text-xs"
                   >
                     <option value="">-- เลือกรายวิชาที่บันทึกไว้ หรือสร้างวิชาใหม่ด้านล่าง --</option>
@@ -1132,84 +1166,7 @@ export default function TeachingStudioPage() {
                 </div>
 
                 {/* Weekly Schedule Editor */}
-                <div className="border-t border-[#E2E8F0] pt-3">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="font-bold text-[#0F172A]">ตารางการสอนรายสัปดาห์ ({weeklyPlan.length} สัปดาห์)</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setWeeklyPlan((prev) => [
-                          ...prev,
-                          {
-                            week: prev.length + 1,
-                            topic: "",
-                            subtopics: "",
-                            behavioral_objectives: "",
-                            activities: "",
-                            media: "",
-                            evaluation: "",
-                            competency: "",
-                            theory_hours: 1,
-                            practice_hours: 3,
-                          },
-                        ])
-                      }
-                      className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 font-semibold text-[#0F172A] hover:bg-slate-50"
-                    >
-                      <Plus className="h-3 w-3" />
-                      เพิ่มสัปดาห์
-                    </button>
-                  </div>
-                  <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-                    {weeklyPlan.map((wk, idx) => (
-                      <div key={idx} className="space-y-1.5 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="tabular-nums-th rounded bg-[#0F172A] px-2 py-0.5 text-[11px] font-bold text-white">สัปดาห์ {wk.week}</span>
-                          <input
-                            type="text"
-                            placeholder="หัวข้อ / หน่วยการเรียนรู้"
-                            value={wk.topic}
-                            onChange={(e) => setWeeklyPlan((p) => p.map((x, i) => (i === idx ? { ...x, topic: e.target.value } : x)))}
-                            className="ledger-input min-w-[160px] flex-1 py-1 text-xs"
-                          />
-                          <div className="flex items-center gap-1 text-[11px] text-[#475569]">
-                            <span>ท</span>
-                            <NumericInput
-                              min={0}
-                              emptyOnZero={false}
-                              value={wk.theory_hours ?? 1}
-                              onChangeValue={(val) => setWeeklyPlan((p) => p.map((x, i) => (i === idx ? { ...x, theory_hours: val } : x)))}
-                              className="ledger-input tabular-nums-th w-11 py-0.5 text-center text-xs"
-                            />
-                            <span>ป</span>
-                            <NumericInput
-                              min={0}
-                              emptyOnZero={false}
-                              value={wk.practice_hours ?? 3}
-                              onChangeValue={(val) => setWeeklyPlan((p) => p.map((x, i) => (i === idx ? { ...x, practice_hours: val } : x)))}
-                              className="ledger-input tabular-nums-th w-11 py-0.5 text-center text-xs"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setWeeklyPlan((p) => p.filter((_, i) => i !== idx))}
-                            className="text-slate-400 hover:text-[#B91C1C]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                          <input type="text" placeholder="สาระการเรียนรู้ / หัวข้อย่อย" value={wk.subtopics || ""} onChange={(e) => setWeeklyPlan((p) => p.map((x, i) => (i === idx ? { ...x, subtopics: e.target.value } : x)))} className="ledger-input py-1 text-xs" />
-                          <input type="text" placeholder="จุดประสงค์เชิงพฤติกรรม" value={wk.behavioral_objectives || ""} onChange={(e) => setWeeklyPlan((p) => p.map((x, i) => (i === idx ? { ...x, behavioral_objectives: e.target.value } : x)))} className="ledger-input py-1 text-xs" />
-                          <input type="text" placeholder="กิจกรรมการสอน" value={wk.activities} onChange={(e) => setWeeklyPlan((p) => p.map((x, i) => (i === idx ? { ...x, activities: e.target.value } : x)))} className="ledger-input py-1 text-xs" />
-                          <input type="text" placeholder="สื่อ / อุปกรณ์การสอน" value={wk.media} onChange={(e) => setWeeklyPlan((p) => p.map((x, i) => (i === idx ? { ...x, media: e.target.value } : x)))} className="ledger-input py-1 text-xs" />
-                          <input type="text" placeholder="ภาระงาน / การประเมินผล" value={wk.evaluation} onChange={(e) => setWeeklyPlan((p) => p.map((x, i) => (i === idx ? { ...x, evaluation: e.target.value } : x)))} className="ledger-input py-1 text-xs" />
-                          <input type="text" placeholder="สมรรถนะ / ผลลัพธ์การเรียนรู้" value={wk.competency} onChange={(e) => setWeeklyPlan((p) => p.map((x, i) => (i === idx ? { ...x, competency: e.target.value } : x)))} className="ledger-input py-1 text-xs" />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <WeeklyPlanTable weeklyPlan={weeklyPlan} onChange={setWeeklyPlan} />
               </div>
             </section>
           )}

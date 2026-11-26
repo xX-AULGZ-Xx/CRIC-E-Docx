@@ -1059,8 +1059,14 @@ export const api = {
     ),
 
   // Courses & Bundles (สผ 2-69 + แผนการสอน 2-69)
-  listCourses: (mineOnly = false) =>
-    apiFetch<{ courses: CourseRecord[] }>(`/v1/courses${mineOnly ? "?mine_only=true" : ""}`),
+  listCourses: (mineOnly = true, summary = false) => {
+    const qs = new URLSearchParams();
+    if (mineOnly) qs.set("mine_only", "true");
+    if (summary) qs.set("summary", "true");
+    const q = qs.toString();
+    return apiFetch<{ courses: CourseRecord[] }>(`/v1/courses${q ? `?${q}` : ""}`);
+  },
+  getCourse: (id: string) => apiFetch<{ course: CourseRecord }>(`/v1/courses/${id}`),
   getTimetableTemplateUrl: () => `${API_BASE}/v1/courses/timetable-template`,
   parseTimetable: (formData: FormData) =>
     apiFetch<TimetableParseResponse>("/v1/courses/parse-timetable", {
@@ -1098,10 +1104,24 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ doc_type: docType, payload, convert_pdf: convertPdf, preview_key: previewKey || null }),
     }),
-  saveTeachingBundle: (docType: DocType, payload: Record<string, unknown>, divisionCode = "ฝว.", subject?: string, id?: string) =>
+  saveTeachingBundle: (
+    docType: DocType,
+    payload: Record<string, unknown>,
+    divisionCode = "ฝว.",
+    subject?: string,
+    id?: string,
+    convertPdf = true
+  ) =>
     apiFetch<{ document: DocumentRecord; render: BundleRenderResult }>("/v1/bundles/teaching/save", {
       method: "POST",
-      body: JSON.stringify({ id: id || null, doc_type: docType, division_code: divisionCode, subject: subject || null, payload }),
+      body: JSON.stringify({
+        id: id || null,
+        doc_type: docType,
+        division_code: divisionCode,
+        subject: subject || null,
+        payload,
+        convert_pdf: convertPdf,
+      }),
     }),
   uploadTeachingPhoto: (file: File) => {
     const fd = new FormData();

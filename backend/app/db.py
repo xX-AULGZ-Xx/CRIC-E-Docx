@@ -122,6 +122,8 @@ class Database:
                           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
                         );
+                        CREATE INDEX IF NOT EXISTS idx_courses_instructor
+                          ON courses (lower(instructor_email), updated_at DESC);
                         """
                     )
                     conn.execute(
@@ -139,6 +141,8 @@ class Database:
                           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                           updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
                         );
+                        CREATE INDEX IF NOT EXISTS idx_courses_instructor
+                          ON courses (lower(instructor_email), updated_at DESC);
                         """
                     )
                     conn.execute(
@@ -306,6 +310,8 @@ class Database:
                 );
                 CREATE INDEX IF NOT EXISTS idx_notifications_recipient
                   ON notifications (lower(recipient_email), is_read, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_courses_instructor
+                  ON courses (lower(instructor_email), updated_at DESC);
                 """
             )
             for alter_sql in (
@@ -1001,6 +1007,24 @@ class Database:
                 ).fetchall()
             else:
                 rows = conn.execute("SELECT * FROM courses ORDER BY updated_at DESC").fetchall()
+            return [self._row_to_dict(r) for r in rows]
+
+    def list_courses_summary(self, instructor_email: str | None = None) -> list[dict[str, Any]]:
+        """Return lightweight course metadata without heavy JSONB plan columns."""
+        cols = (
+            "id, course_code, course_name, curriculum_level, credits, semester, "
+            "schedule_text, department_name, division_name, instructor_name, "
+            "instructor_phone, instructor_email, created_at, updated_at"
+        )
+        p = self._ph()
+        with self._conn() as conn:
+            if instructor_email:
+                rows = conn.execute(
+                    f"SELECT {cols} FROM courses WHERE lower(instructor_email) = {p} ORDER BY updated_at DESC",
+                    (instructor_email.strip().lower(),),
+                ).fetchall()
+            else:
+                rows = conn.execute(f"SELECT {cols} FROM courses ORDER BY updated_at DESC").fetchall()
             return [self._row_to_dict(r) for r in rows]
 
     def get_course(self, course_id: str) -> dict[str, Any] | None:

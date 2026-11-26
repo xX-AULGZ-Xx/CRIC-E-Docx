@@ -160,10 +160,27 @@ class CourseUpsertRequest(BaseModel):
     instructor_email: str | None = None
 
 
+def _course_owner_email(user: dict[str, Any]) -> str:
+    return str(user.get("email") or user.get("username") or "user@cric.ac.th").strip().lower()
+
+
+def _assert_course_owner(course: dict[str, Any], user: dict[str, Any]) -> None:
+    owner = _course_owner_email(user)
+    course_owner = str(course.get("instructor_email") or "").strip().lower()
+    if course_owner != owner:
+        raise HTTPException(status_code=403, detail="ไม่มีสิทธิ์เข้าถึงหรือแก้ไขรายวิชาของผู้ใช้อื่น")
+
+
 @router.get("")
-def list_courses(mine_only: bool = False, x_user_email: str | None = Header(default=None)):
+def list_courses(
+    mine_only: bool = True,
+    summary: bool = False,
+    x_user_email: str | None = Header(default=None),
+):
     user = resolve_current_user(x_user_email)
-    owner = user.get("email") if mine_only else None
+    owner = _course_owner_email(user)
+    if summary:
+        return {"courses": db.list_courses_summary(instructor_email=owner)}
     return {"courses": db.list_courses(instructor_email=owner)}
 
 
@@ -292,8 +309,8 @@ def batch_import_courses(
     x_user_email: str | None = Header(default=None),
 ):
     user = resolve_current_user(x_user_email)
-    owner_email = user.get("email") or user.get("username") or "user@cric.ac.th"
-    existing = db.list_courses(instructor_email=None)
+    owner_email = _course_owner_email(user)
+    existing = db.list_courses_summary(instructor_email=owner_email)
     existing_keys = {
         (c.get("course_code", "").strip(), c.get("schedule_text", "").strip())
         for c in existing
@@ -337,16 +354,17 @@ def batch_import_courses(
     return {
         "imported": imported,
         "skipped_count": skipped_count,
-        "courses": db.list_courses(instructor_email=None),
+        "courses": db.list_courses_summary(instructor_email=owner_email),
     }
 
 
 @router.get("/{course_id}")
 def get_course(course_id: str, x_user_email: str | None = Header(default=None)):
-    resolve_current_user(x_user_email)
+    user = resolve_current_user(x_user_email)
     course = db.get_course(course_id)
     if not course:
         raise HTTPException(status_code=404, detail="ไม่พบรายวิชาที่ระบุ")
+    _assert_course_owner(course, user)
     return {"course": course}
 
 
@@ -355,34 +373,44 @@ def upsert_course(body: CourseUpsertRequest, x_user_email: str | None = Header(d
     user = resolve_current_user(x_user_email)
     if not body.course_code.strip() or not body.course_name.strip():
         raise HTTPException(status_code=400, detail="กรุณาระบุรหัสวิชาและชื่อวิชา")
+    owner_email = _course_owner_email(user)
+    if body.id:
+        existing = db.get_course(body.id)
+        if existing:
+            _assert_course_owner(existing, user)
     data = body.model_dump()
     if not data.get("instructor_name"):
         data["instructor_name"] = user.get("full_name", "")
-    if not data.get("instructor_email"):
-        data["instructor_email"] = user.get("email") or user.get("username") or "user@cric.ac.th"
-    course = db.upsert_course(data, user.get("email") or "user")
-    db.add_audit_log(None, user.get("email") or "user", "course_saved", {"course_code": course["course_code"]})
+    data["instructor_email"] = owner_email
+    course = db.upsert_course(data, owner_email)
+    db.add_audit_log(None, owner_email, "course_saved", {"course_code": course["course_code"]})
     return {"course": course}
 
 
 @router.put("/{course_id}")
 def update_course(course_id: str, body: CourseUpsertRequest, x_user_email: str | None = Header(default=None)):
     user = resolve_current_user(x_user_email)
-    if not db.get_course(course_id):
+    existing = db.get_course(course_id)
+    if not existing:
         raise HTTPException(status_code=404, detail="ไม่พบรายวิชาที่ระบุ")
+    _assert_course_owner(existing, user)
+    owner_email = _course_owner_email(user)
     data = body.model_dump()
     data["id"] = course_id
-    if not data.get("instructor_email"):
-        data["instructor_email"] = user.get("email") or "user"
-    course = db.upsert_course(data, user.get("email") or "user")
+    data["instructor_email"] = owner_email
+    course = db.upsert_course(data, owner_email)
     return {"course": course}
 
 
 @router.delete("/{course_id}")
 def delete_course(course_id: str, x_user_email: str | None = Header(default=None)):
     user = resolve_current_user(x_user_email)
+    existing = db.get_course(course_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="ไม่พบรายวิชาที่ระบุ")
+    _assert_course_owner(existing, user)
     ok = db.delete_course(course_id)
     if not ok:
         raise HTTPException(status_code=404, detail="ไม่พบรายวิชาที่ระบุ")
-    db.add_audit_log(None, user.get("email") or "user", "course_deleted", {"course_id": course_id})
+    db.add_audit_log(None, _course_owner_email(user), "course_deleted", {"course_id": course_id})
     return {"ok": True}

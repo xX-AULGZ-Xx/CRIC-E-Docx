@@ -578,22 +578,24 @@ def _finalize_bundle(
     zip_label: str,
     convert_pdf: bool,
 ) -> dict[str, Any]:
-    bundle_files: list[dict[str, Any]] = []
-    converted_pdfs: list[Path] = []
-    for (key, label), fpath in zip(labels, generated_paths):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _convert_one(item: tuple[tuple[str, str], Path]) -> tuple[dict[str, Any], Path | None]:
+        (key, label), fpath = item
         pdf_url = ""
         page_urls: list[str] = []
         pdf_error = ""
+        converted_pdf: Path | None = None
         if convert_pdf:
             try:
                 pdf_path = convert_office_to_pdf(fpath, out_dir)
-                converted_pdfs.append(pdf_path)
+                converted_pdf = pdf_path
                 pdf_url = f"/v1/files/rendered/{pdf_path.name}"
                 pngs = render_pdf_pages_to_png(pdf_path, out_dir, prefix=fpath.stem)
                 page_urls = [f"/v1/files/rendered/{p.name}" for p in pngs]
             except Exception as exc:
                 pdf_error = str(exc)
-        bundle_files.append(
+        return (
             {
                 "key": key,
                 "label": label,
@@ -603,8 +605,19 @@ def _finalize_bundle(
                 "pdf_url": pdf_url,
                 "page_image_urls": page_urls,
                 "pdf_error": pdf_error,
-            }
+            },
+            converted_pdf,
         )
+
+    pairs = list(zip(labels, generated_paths))
+    if convert_pdf and len(pairs) >= 2:
+        with ThreadPoolExecutor(max_workers=min(2, len(pairs))) as pool:
+            results = list(pool.map(_convert_one, pairs))
+    else:
+        results = [_convert_one(pair) for pair in pairs]
+
+    bundle_files = [entry for entry, _ in results]
+    converted_pdfs = [pdf for _, pdf in results if pdf is not None]
 
     merged_pdf_url = ""
     merged_pdf_filename = ""

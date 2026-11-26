@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -17,17 +18,19 @@ def convert_office_to_pdf(src_path: Path, out_dir: Path | None = None) -> Path:
 
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if soffice:
-        cmd = [
-            soffice,
-            "--headless",
-            "--norestore",
-            "--convert-to",
-            "pdf",
-            "--outdir",
-            str(target_dir),
-            str(src_path),
-        ]
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+        with tempfile.TemporaryDirectory(prefix="lo_prof_") as tmp_prof:
+            cmd = [
+                soffice,
+                f"-env:UserInstallation={Path(tmp_prof).as_uri()}",
+                "--headless",
+                "--norestore",
+                "--convert-to",
+                "pdf",
+                "--outdir",
+                str(target_dir),
+                str(src_path),
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
         if res.returncode == 0 and expected_pdf.exists():
             return expected_pdf
         raise RuntimeError(f"LibreOffice conversion failed: {res.stderr or res.stdout}")

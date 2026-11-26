@@ -765,3 +765,59 @@ def test_repair_request_form_render_and_save():
     )
     assert sv.status_code == 200
     assert sv.json()["document"]["doc_type"] == "repair_request"
+
+
+def test_courses_strict_per_user_isolation_and_summary():
+    user_a = {"X-User-Email": "academic@cric.ac.th"}
+    admin_b = {"X-User-Email": "saraban@cric.ac.th"}
+
+    # User A creates a course
+    res_a = client.post(
+        "/v1/courses",
+        headers=user_a,
+        json={
+            "course_code": "20100-7777",
+            "course_name": "วิชาเฉพาะของครูเอ",
+            "weekly_plan": [{"week": 1, "topic": "บทที่ 1", "activities": "สอน", "media": "สไลด์", "evaluation": "สอบ", "competency": "รู้"}],
+        },
+    )
+    assert res_a.status_code == 200
+    cid = res_a.json()["course"]["id"]
+
+    # User A sees it in summary & full list
+    sum_a = client.get("/v1/courses?mine_only=true&summary=true", headers=user_a)
+    assert sum_a.status_code == 200
+    found_a = [c for c in sum_a.json()["courses"] if c["id"] == cid]
+    assert len(found_a) == 1
+    assert "weekly_plan_json" not in found_a[0]
+
+    # Admin B (saraban_admin) does NOT see User A's course even with mine_only=false
+    list_b = client.get("/v1/courses?mine_only=false", headers=admin_b)
+    assert list_b.status_code == 200
+    assert all(c["id"] != cid for c in list_b.json()["courses"])
+
+    # Admin B cannot GET, PUT, or DELETE User A's course (403)
+    assert client.get(f"/v1/courses/{cid}", headers=admin_b).status_code == 403
+    assert client.put(f"/v1/courses/{cid}", headers=admin_b, json={"course_code": "20100-7777", "course_name": "แก้"}).status_code == 403
+    assert client.delete(f"/v1/courses/{cid}", headers=admin_b).status_code == 403
+
+    # Admin B can import the same course_code+schedule_text into their own account without duplicate skip
+    imp_b = client.post(
+        "/v1/courses/import",
+        headers=admin_b,
+        json={
+            "items": [
+                {
+                    "course_code": "20100-7777",
+                    "course_name": "วิชาเฉพาะของครูเอ",
+                    "schedule_text": "",
+                    "semester": "2/2569",
+                }
+            ]
+        },
+    )
+    assert imp_b.status_code == 200
+    assert len(imp_b.json()["imported"]) == 1
+
+    # Clean up User A's course
+    assert client.delete(f"/v1/courses/{cid}", headers=user_a).status_code == 200
