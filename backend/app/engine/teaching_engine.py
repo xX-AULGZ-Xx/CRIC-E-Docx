@@ -1187,6 +1187,45 @@ def generate_lesson_plan(
 # ---------------------------------------------------------------------------
 # 3. บันทึกข้อความ + แบบบันทึกหลังการสอนปกติ (ราย 4 สัปดาห์)
 # ---------------------------------------------------------------------------
+def _append_photo_evidence_grid(
+    doc: docx.Document,
+    valid_photos: list[Path],
+    heading_text: str,
+    col_cm: float = 8.0,
+) -> None:
+    """Append a 2-column photo evidence grid (unlimited photos) with cantSplit pagination."""
+    if not valid_photos:
+        return
+    p_img_hdr = doc.add_paragraph()
+    p_img_hdr.paragraph_format.space_before = Pt(6)
+    p_img_hdr.paragraph_format.space_after = Pt(2)
+    p_img_hdr.paragraph_format.keep_with_next = True
+    _apply_run_font(p_img_hdr.add_run(heading_text), DEFAULT_FONT, 15.0, bold=True)
+
+    num_rows = (len(valid_photos) + 1) // 2
+    img_tbl = doc.add_table(rows=num_rows, cols=2)
+    pic_width = Cm(max(5.5, col_cm - 0.8))
+    for r_obj in img_tbl.rows:
+        _set_row_cant_split(r_obj)
+    for pi, img_path in enumerate(valid_photos):
+        r_idx = pi // 2
+        c_idx = pi % 2
+        cell = img_tbl.rows[r_idx].cells[c_idx]
+        _set_cell_margins(cell, 80, 80, 80, 80)
+        cell_p = cell.paragraphs[0]
+        cell_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        try:
+            cell_p.add_run().add_picture(str(img_path), width=pic_width)
+        except Exception:
+            _apply_run_font(cell_p.add_run(f"[ไม่สามารถฝังไฟล์ภาพ {img_path.name}]"), DEFAULT_FONT, 13.5)
+        cap_p = cell.add_paragraph()
+        cap_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        cap_p.paragraph_format.space_before = Pt(2)
+        cap_p.paragraph_format.space_after = Pt(0)
+        _apply_run_font(cap_p.add_run(f"ภาพที่ {pi + 1}"), DEFAULT_FONT, 13.5)
+    _style_table(img_tbl, [col_cm, col_cm], border_color="64748B", header_repeat=False)
+
+
 def generate_post_teaching_normal(
     payload: dict[str, Any],
     out_dir: Path,
@@ -1202,8 +1241,12 @@ def generate_post_teaching_normal(
     doc_date = format_thai_date(payload.get("doc_date"))
     instructor = payload.get("instructor_name") or "ครูผู้สอน"
     position = payload.get("instructor_title") or "ครู"
-    w_start = payload.get("week_start") or 1
-    w_end = payload.get("week_end") or 4
+    w_start = payload.get("week_number") or payload.get("week_start") or 1
+    w_end = payload.get("week_end") or w_start
+    week_label = f"สัปดาห์ที่ {w_start}" if str(w_start) == str(w_end) else f"สัปดาห์ที่ {w_start} ถึง {w_end}"
+    week_slug = f"สัปดาห์{w_start}" if str(w_start) == str(w_end) else f"สัปดาห์{w_start}-{w_end}"
+    teaching_mode = str(payload.get("teaching_mode") or "normal").strip().lower()
+    mode_tag = " (การสอนออนไลน์)" if teaching_mode == "online" else ""
     semester = payload.get("semester") or f"2/{current_buddhist_year()}"
     subjects = payload.get("subjects") or []
     sigs = payload.get("signatures") if isinstance(payload.get("signatures"), dict) else {}
@@ -1234,7 +1277,7 @@ def generate_post_teaching_normal(
         ps[6],
         to_thai_digits(
             f"\tข้าพเจ้า {instructor}  ตำแหน่ง {position} {department} "
-            f"ขอรายงานการบันทึกหลังการสอน สัปดาห์ที่ {w_start} ถึง {w_end} ดังนี้"
+            f"ขอรายงานการบันทึกหลังการสอน{mode_tag} {week_label} ดังนี้"
         ),
         font_name="TH SarabunIT๙",
         font_size_pt=16.0,
@@ -1244,7 +1287,7 @@ def generate_post_teaching_normal(
         subj_cell = memo_doc.tables[0].rows[0].cells[1]
         _set_cell_text(
             subj_cell,
-            to_thai_digits(f"รายงานการบันทึกหลังการสอน สัปดาห์ที่ {w_start} ถึง {w_end}  ภาคเรียนที่ {semester}\t"),
+            to_thai_digits(f"รายงานการบันทึกหลังการสอน{mode_tag} {week_label}  ภาคเรียนที่ {semester}\t"),
             font_name="TH SarabunIT๙",
             size_pt=16.0,
         )
@@ -1287,10 +1330,10 @@ def generate_post_teaching_normal(
 
     generated_paths: list[Path] = []
     labels: list[tuple[str, str]] = []
-    memo_path = out_dir / f"{prefix}_บันทึกข้อความรายงานหลังสอน_สัปดาห์{w_start}-{w_end}.docx"
+    memo_path = out_dir / f"{prefix}_บันทึกข้อความรายงานหลังสอน_{week_slug}.docx"
     memo_doc.save(memo_path)
     generated_paths.append(memo_path)
-    labels.append(("memo", f"บันทึกข้อความปะหน้า (สัปดาห์ {w_start}-{w_end})"))
+    labels.append(("memo", f"บันทึกข้อความปะหน้า{mode_tag} ({week_label})"))
 
     # 3b. Per-subject Post-Teaching Sheet
     instr_sig = _resolve_sig_path(sigs.get("instructor"))
@@ -1309,7 +1352,7 @@ def generate_post_teaching_normal(
         passed_st = int(sub.get("passed_students") or total_st)
         pct = round((passed_st / total_st) * 100, 1) if total_st > 0 else 0
         pct_str = f"{int(pct)}" if pct == int(pct) else f"{pct}"
-        weekly_att = sub.get("weekly_attendance") or f"สัปดาห์ที่ {w_start}-{w_end} เข้าเรียนครบ"
+        weekly_att = sub.get("weekly_attendance") or f"{week_label} เข้าเรียนครบ"
         eval_note = sub.get("evaluation_summary") or "ผ่านเกณฑ์การประเมินตามจุดประสงค์เชิงพฤติกรรม"
         problems = sub.get("problems") or "-"
         solutions = sub.get("solutions") or "-"
@@ -1459,8 +1502,19 @@ def generate_post_teaching_normal(
             size_pt=14.5,
         )
 
+        photo_names = sub.get("photo_filenames") or payload.get("photo_filenames") or []
+        valid_photos = [ATTACHMENTS_DIR / Path(fn).name for fn in photo_names if (ATTACHMENTS_DIR / Path(fn).name).exists()]
+        if valid_photos:
+            s_doc.add_page_break()
+            _append_photo_evidence_grid(
+                s_doc,
+                valid_photos,
+                f"ภาพถ่ายหลักฐานการสอนออนไลน์ ({len(valid_photos)} ภาพ) - {code} {cname}",
+                col_cm=8.75,
+            )
+
         safe_code = str(code).replace("/", "-")
-        s_path = out_dir / f"{prefix}_หลังการสอน_{safe_code}_w{w_start}-{w_end}.docx"
+        s_path = out_dir / f"{prefix}_หลังการสอน_{safe_code}_{week_slug}.docx"
         s_doc.save(s_path)
         generated_paths.append(s_path)
         labels.append((f"sheet_{idx}", f"{idx}. บันทึกหลังสอน {code} ({cname})"))
@@ -1470,7 +1524,7 @@ def generate_post_teaching_normal(
         out_dir,
         prefix,
         labels,
-        f"หลังการสอน_สัปดาห์{w_start}-{w_end}",
+        f"หลังการสอน_{week_slug}",
         convert_pdf,
     )
 

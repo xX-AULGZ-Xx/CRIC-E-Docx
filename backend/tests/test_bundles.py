@@ -821,3 +821,71 @@ def test_courses_strict_per_user_isolation_and_summary():
 
     # Clean up User A's course
     assert client.delete(f"/v1/courses/{cid}", headers=user_a).status_code == 200
+
+
+def test_post_teaching_weekly_and_online_unlimited_photos():
+    import io
+    import docx as _docx
+
+    headers = {"X-User-Email": "academic@cric.ac.th"}
+    png_1x1 = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00"
+        b"\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc```\x00\x00\x00\x04\x00\x01\xf6\x178U\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    uploaded_names = []
+    for idx in range(3):
+        up = client.post(
+            "/v1/bundles/teaching/upload-photo",
+            headers=headers,
+            files={"file": (f"ev{idx}.png", png_1x1, "image/png")},
+        )
+        assert up.status_code == 200
+        uploaded_names.append(up.json()["filename"])
+
+    r = client.post(
+        "/v1/bundles/teaching/render",
+        headers=headers,
+        json={
+            "doc_type": "post_teaching_normal",
+            "convert_pdf": False,
+            "payload": {
+                "doc_number": "ฝว. 55/2569",
+                "department_name": "แผนกวิชาเทคโนโลยีธุรกิจดิจิทัล",
+                "week_number": 5,
+                "week_start": 5,
+                "week_end": 5,
+                "teaching_mode": "online",
+                "instructor_name": "ครูทดสอบออนไลน์",
+                "dept_head_name": "หัวหน้าแผนกทดสอบ",
+                "subjects": [
+                    {
+                        "course_code": "20100-1001",
+                        "course_name": "วิชาทดสอบออนไลน์",
+                        "unit_title": "หน่วยที่ 5",
+                        "student_group": "ปวช.1",
+                        "total_students": 20,
+                        "passed_students": 20,
+                        "photo_filenames": uploaded_names,
+                    }
+                ],
+            },
+        },
+    )
+    assert r.status_code == 200, r.text
+    files = r.json()["bundle_files"]
+    assert len(files) == 2
+
+    # 3a cover memo shows (การสอนออนไลน์) and single week สัปดาห์ที่ ๕
+    d_memo = _docx.Document(io.BytesIO(client.get(files[0]["file_url"]).content))
+    memo_txt = "\n".join(p.text for p in d_memo.paragraphs) + "\n".join(
+        c.text for t in d_memo.tables for row in t.rows for c in row.cells
+    )
+    assert "(การสอนออนไลน์)" in memo_txt
+    assert "สัปดาห์ที่ ๕" in memo_txt
+    assert "ถึง" not in memo_txt
+
+    # 3b sheet includes photo evidence header & all 3 embedded pictures
+    d_sheet = _docx.Document(io.BytesIO(client.get(files[1]["file_url"]).content))
+    sheet_txt = "\n".join(p.text for p in d_sheet.paragraphs)
+    assert "ภาพถ่ายหลักฐานการสอนออนไลน์ (3 ภาพ)" in sheet_txt
+    assert len(d_sheet.inline_shapes) >= 3

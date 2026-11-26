@@ -85,6 +85,7 @@ interface NormalSubjectEntry {
   other_note: string;
   attitude_ratings: number[];
   attitude_other_label: string;
+  photo_filenames?: string[];
 }
 
 const ATTITUDE_CRITERIA = [
@@ -185,6 +186,7 @@ function emptyNormalSubject(): NormalSubjectEntry {
     other_note: "",
     attitude_ratings: [0, 0, 0, 0, 0, 0, 0, 0],
     attitude_other_label: "",
+    photo_filenames: [],
   };
 }
 
@@ -289,10 +291,10 @@ export default function TeachingStudioPage() {
   const [meHasSignature, setMeHasSignature] = useState(false);
   const [includeInstructorSig, setIncludeInstructorSig] = useState(true);
 
-  // Normal 4-Week Post-Teaching (Tab 3)
+  // Weekly Post-Teaching (Tab 3: ปกติ / Online)
   const [normDocDate, setNormDocDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [normWeekStart, setNormWeekStart] = useState(1);
-  const [normWeekEnd, setNormWeekEnd] = useState(4);
+  const [normWeekNo, setNormWeekNo] = useState(1);
+  const [normTeachingMode, setNormTeachingMode] = useState<"normal" | "online">("normal");
   const [normSubjects, setNormSubjects] = useState<NormalSubjectEntry[]>([emptyNormalSubject()]);
 
   // Online Weekly Teaching Report (Tab 4)
@@ -650,7 +652,7 @@ export default function TeachingStudioPage() {
         mode: "post_teaching",
         course_code: sub.course_code,
         course_name: sub.course_name,
-        prompt: `สัปดาห์ที่ ${normWeekStart}-${normWeekEnd} กลุ่ม ${sub.student_group || "-"} หน่วย ${sub.unit_title || "-"}`,
+        prompt: `สัปดาห์ที่ ${normWeekNo} (${normTeachingMode === "online" ? "สอนออนไลน์" : "สอนปกติ"}) กลุ่ม ${sub.student_group || "-"} หน่วย ${sub.unit_title || "-"}`,
       });
       setNormSubjects((prev) =>
         prev.map((x, i) =>
@@ -777,11 +779,13 @@ export default function TeachingStudioPage() {
         payload: {
           ...sharedSignerFields(),
           doc_date: normDocDate,
-          week_start: normWeekStart,
-          week_end: normWeekEnd,
+          week_number: normWeekNo,
+          week_start: normWeekNo,
+          week_end: normWeekNo,
+          teaching_mode: normTeachingMode,
           subjects: normSubjects,
         },
-        subject: `รายงานบันทึกหลังการสอน สัปดาห์ที่ ${normWeekStart}-${normWeekEnd}`,
+        subject: `รายงานบันทึกหลังการสอน${normTeachingMode === "online" ? " (การสอนออนไลน์)" : ""} สัปดาห์ที่ ${normWeekNo}`,
       };
     }
     return {
@@ -871,8 +875,7 @@ export default function TeachingStudioPage() {
             [
               ["syllabus", "1. กำหนดการสอน / รายวิชา"],
               ["lesson_plan", "2. แผน 18 สัปดาห์"],
-              ["normal_post", "3. หลังสอนปกติ (4 สัปดาห์)"],
-              ["online_post", "4. สอนออนไลน์และรูปถ่าย"],
+              ["normal_post", "3. บันทึกหลังการสอน (รายสัปดาห์)"],
             ] as Array<[TeachingTab, string]>
           ).map(([id, label]) => (
             <button
@@ -1171,11 +1174,31 @@ export default function TeachingStudioPage() {
             </section>
           )}
 
-          {/* Tab 3: Normal 4-Week Post-Teaching */}
+          {/* Tab 3: Weekly Post-Teaching (Normal / Online) */}
           {tab === "normal_post" && (
             <section className="ledger-panel overflow-hidden text-xs">
-              <div className="ledger-panel-header">
-                <h2 className="text-sm font-bold text-[#0F172A]">รายงานบันทึกหลังการสอนปกติ (ราย 4 สัปดาห์)</h2>
+              <div className="ledger-panel-header flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[#0F172A]">รายงานบันทึกหลังการสอน (รายสัปดาห์)</h2>
+                <div className="flex items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-semibold text-[#0F172A]">
+                    <input
+                      type="checkbox"
+                      checked={normTeachingMode === "normal"}
+                      onChange={() => setNormTeachingMode("normal")}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-[#1D4ED8] focus:ring-[#1D4ED8]"
+                    />
+                    ปกติ
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-semibold text-[#0F172A]">
+                    <input
+                      type="checkbox"
+                      checked={normTeachingMode === "online"}
+                      onChange={() => setNormTeachingMode("online")}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-[#1D4ED8] focus:ring-[#1D4ED8]"
+                    />
+                    Online
+                  </label>
+                </div>
               </div>
               <div className="space-y-3 p-4">
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -1200,12 +1223,8 @@ export default function TeachingStudioPage() {
                     <input type="text" value={normSemester} onChange={(e) => setNormSemester(e.target.value)} placeholder="เช่น 2/2569" className="ledger-input tabular-nums-th py-1.5 text-xs" />
                   </div>
                   <div>
-                    <label className="mb-1 block font-semibold text-[#475569]">ช่วงสัปดาห์ที่</label>
-                    <div className="flex items-center gap-1.5">
-                      <NumericInput min={1} value={normWeekStart} onChangeValue={setNormWeekStart} placeholder="1" className="ledger-input tabular-nums-th w-16 py-1.5 text-xs" />
-                      <span className="text-[#475569]">ถึง</span>
-                      <NumericInput min={1} value={normWeekEnd} onChangeValue={setNormWeekEnd} placeholder="4" className="ledger-input tabular-nums-th w-16 py-1.5 text-xs" />
-                    </div>
+                    <label className="mb-1 block font-semibold text-[#475569]">สัปดาห์ที่</label>
+                    <NumericInput min={1} value={normWeekNo} onChangeValue={setNormWeekNo} placeholder="1" className="ledger-input tabular-nums-th py-1.5 text-xs" />
                   </div>
                 </div>
 
@@ -1228,7 +1247,7 @@ export default function TeachingStudioPage() {
                                 student_group: c.curriculum_level,
                                 total_students: 20,
                                 passed_students: 20,
-                                weekly_attendance: `สัปดาห์ที่ ${normWeekStart}-${normWeekEnd} เข้าเรียนครบ`,
+                                weekly_attendance: `สัปดาห์ที่ ${normWeekNo} เข้าเรียนครบ`,
                               },
                             ])
                           }
@@ -1393,6 +1412,81 @@ export default function TeachingStudioPage() {
                         <input type="text" placeholder="2) ปัญหาที่พบ" value={sub.problems} onChange={(e) => setNormSubjects((p) => p.map((x, i) => (i === idx ? { ...x, problems: e.target.value } : x)))} className="ledger-input py-1 text-xs" />
                         <input type="text" placeholder="3) แนวทางแก้ปัญหา" value={sub.solutions} onChange={(e) => setNormSubjects((p) => p.map((x, i) => (i === idx ? { ...x, solutions: e.target.value } : x)))} className="ledger-input py-1 text-xs" />
                       </div>
+
+                      {normTeachingMode === "online" && (
+                        <div className="rounded-md border border-sky-200 bg-sky-50/70 p-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-[#0F172A]">
+                              ภาพถ่ายหลักฐานการสอนออนไลน์ ({(sub.photo_filenames || []).length} ภาพ — ไม่จำกัดจำนวน)
+                            </span>
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-100">
+                              <ImagePlus className="h-3.5 w-3.5" />
+                              อัปโหลดรูปภาพ (เลือกได้หลายภาพ)
+                              <input
+                                type="file"
+                                accept="image/*"
+                                multiple
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const files = e.target.files;
+                                  if (!files || files.length === 0) return;
+                                  const uploaded: string[] = [];
+                                  for (const f of Array.from(files)) {
+                                    try {
+                                      const res = await api.uploadTeachingPhoto(f);
+                                      if (res.filename) uploaded.push(res.filename);
+                                    } catch (err) {
+                                      toastError("อัปโหลดรูปภาพไม่สำเร็จ", err instanceof Error ? err.message : f.name);
+                                    }
+                                  }
+                                  if (uploaded.length > 0) {
+                                    setNormSubjects((p) =>
+                                      p.map((x, i) =>
+                                        i === idx
+                                          ? { ...x, photo_filenames: [...(x.photo_filenames || []), ...uploaded] }
+                                          : x
+                                      )
+                                    );
+                                    toastSuccess(`อัปโหลดรูปภาพสำเร็จ ${uploaded.length} ภาพ`);
+                                  }
+                                  e.target.value = "";
+                                }}
+                              />
+                            </label>
+                          </div>
+                          {(sub.photo_filenames || []).length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {(sub.photo_filenames || []).map((fn, pIdx) => (
+                                <span
+                                  key={`${fn}_${pIdx}`}
+                                  className="inline-flex items-center gap-1 rounded border border-sky-200 bg-white px-2 py-0.5 text-[11px] text-[#334155]"
+                                >
+                                  ภาพ {pIdx + 1}: {fn}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setNormSubjects((p) =>
+                                        p.map((x, i) =>
+                                          i === idx
+                                            ? {
+                                                ...x,
+                                                photo_filenames: (x.photo_filenames || []).filter((_, j) => j !== pIdx),
+                                              }
+                                            : x
+                                        )
+                                      )
+                                    }
+                                    className="text-red-500 hover:text-red-700"
+                                    title="ลบรูปภาพ"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* All 5 Evaluation Checkboxes + Conditional Reasons */}
                       <div className="space-y-1.5 rounded border border-[#E2E8F0] bg-white p-2.5">
