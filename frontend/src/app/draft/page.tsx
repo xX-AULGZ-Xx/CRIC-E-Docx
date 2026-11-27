@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { DocumentPreviewPanel } from "@/components/DocumentPreviewPanel";
 import { ResponsivePreviewModal } from "@/components/ResponsivePreviewModal";
+import { SignerAutocompleteInput, SignerSuggestion } from "@/components/SignerAutocompleteInput";
 import {
   api,
   API_BASE,
@@ -136,6 +137,24 @@ export default function DraftStudioPage() {
     name: "นายยุทธการ ตั้งปัญญาศักดิ์",
     title: "ผู้อำนวยการวิทยาลัยการอาชีพเชียงราย",
   };
+
+  const signerSuggestions: SignerSuggestion[] = (() => {
+    const map = new Map<string, SignerSuggestion>();
+    for (const p of draftPersonnel) {
+      const name = (p.full_name || "").trim();
+      if (name && !map.has(name)) {
+        map.set(name, { name, title: p.position || "", source: "คำสั่ง" });
+      }
+    }
+    for (const u of users) {
+      if (!u.is_active) continue;
+      const name = (u.full_name || "").trim();
+      if (name && !map.has(name)) {
+        map.set(name, { name, title: u.position_title || "", source: "ระบบ" });
+      }
+    }
+    return Array.from(map.values());
+  })();
 
   useEffect(() => {
     if (!previewKeyRef.current) {
@@ -1150,10 +1169,15 @@ export default function DraftStudioPage() {
                             </select>
                           )}
                         </div>
-                        <input
-                          type="text"
+                        <SignerAutocompleteInput
                           value={signer1Name}
-                          onChange={(e) => setSigner1Name(e.target.value)}
+                          onChange={setSigner1Name}
+                          suggestions={signerSuggestions}
+                          onSelectSuggestion={(item) => {
+                            setSigner1Name(item.name);
+                            if (item.title) setSigner1Title(item.title);
+                          }}
+                          placeholder="พิมพ์ชื่อผู้เสนอ (ระบบแนะนำอัตโนมัติ)..."
                           className="ledger-input mb-1.5"
                         />
                         <input
@@ -1187,10 +1211,15 @@ export default function DraftStudioPage() {
                             </select>
                           )}
                         </div>
-                        <input
-                          type="text"
+                        <SignerAutocompleteInput
                           value={signer2Name}
-                          onChange={(e) => setSigner2Name(e.target.value)}
+                          onChange={setSigner2Name}
+                          suggestions={signerSuggestions}
+                          onSelectSuggestion={(item) => {
+                            setSigner2Name(item.name);
+                            if (item.title) setSigner2Title(item.title);
+                          }}
+                          placeholder="พิมพ์ชื่อผู้รับรอง (ระบบแนะนำอัตโนมัติ)..."
                           className="ledger-input mb-1.5"
                         />
                         <input
