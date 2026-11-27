@@ -476,8 +476,10 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
     _add_p(doc, "งบหน้ารายละเอียดการเบิกจ่ายเงินค่าสอนพิเศษภาคนอกเวลา ปวช./ปวส.", size_pt=18.0, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=6)
     _add_p(doc, f"ส่วนราชการ      {org_name}", size_pt=16.0, before_pt=1, after_pt=1)
     _add_p(doc, to_thai_digits(f"ที่  {doc_no}                    วันที่  {doc_date}"), size_pt=16.0, before_pt=1, after_pt=1)
-    _add_p(doc, "เรื่อง  ขอเบิกค่าสอนพิเศษ", size_pt=16.0, bold=True, before_pt=1, after_pt=1)
-    _add_p(doc, f"เรียน  {dir_title}", size_pt=16.0, before_pt=1, after_pt=4)
+    p_subj = _add_p(doc, "เรื่อง  ขอเบิกค่าสอนพิเศษ", size_pt=16.0, bold=True, before_pt=1, after_pt=3)
+    p_brdr = p_subj._p.get_or_add_pPr()
+    p_brdr.append(parse_xml(f'<w:pBdr {nsdecls("w")}><w:bottom w:val="single" w:sz="12" w:space="4" w:color="000000"/></w:pBdr>'))
+    _add_p(doc, f"เรียน  {dir_title}", size_pt=16.0, before_pt=2, after_pt=4)
 
     _add_p(
         doc,
@@ -553,48 +555,62 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
         perm_mark = "/" if teacher_type == "permanent" else " "
         cont_mark = "/" if teacher_type != "permanent" else " "
 
-        _add_p(doc, f"แบบใบเบิกเงินค่าสอนพิเศษ{org_name}", size_pt=15.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=1)
-        _add_p(doc, f"แผนกวิชา  {department}", size_pt=13.5, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=0.5)
-        _add_p(doc, f"เงินค่าสอนพิเศษ   ( {perm_mark} ) ครูประจำ     ( {cont_mark} ) ครูอัตราจ้าง", size_pt=13.5, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=1)
-        _add_p(doc, to_thai_digits(f"ข้าพเจ้า  {requester}   ตำแหน่ง  {requester_title}   หน้าที่พิเศษ  {special_duty}"), size_pt=13.5, before_pt=0, after_pt=0.5)
-        _add_p(doc, to_thai_digits(f"ขอเบิกเงินค่าสอนนอกเวลา ระดับชั้น  {level_label}   ต้องสอนในเวลาราชการไม่น้อยกว่า  {base_hours:g}  คาบ/สัปดาห์"), size_pt=13.5, before_pt=0, after_pt=0.5)
-        _add_p(doc, f"สัปดาห์ที่  {w_no}   {w_range}", size_pt=13.5, before_pt=0, after_pt=1.5)
-        _add_p(doc, "ข้อมูลการสอน", size_pt=13.5, bold=True, before_pt=1, after_pt=1)
+        _add_p(doc, f"แบบใบเบิกเงินค่าสอนพิเศษ{org_name}", size_pt=15.0, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=0.5)
+        _add_p(doc, f"แผนกวิชา  {department}", size_pt=13.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=0)
+        _add_p(doc, f"เงินค่าสอนพิเศษ   ( {perm_mark} ) ครูประจำ     ( {cont_mark} ) ครูอัตราจ้าง", size_pt=13.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=0)
+        _add_p(doc, to_thai_digits(f"ข้าพเจ้า  {requester}   ตำแหน่ง  {requester_title}   หน้าที่พิเศษ  {special_duty}"), size_pt=13.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=0)
+        _add_p(doc, to_thai_digits(f"ขอเบิกเงินค่าสอนนอกเวลา ระดับชั้น  {level_label}   ต้องสอนในเวลาราชการไม่น้อยกว่า  {base_hours:g}  คาบ/สัปดาห์"), size_pt=13.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=0)
+        _add_p(doc, "ดังมีรายละเอียดดังต่อไปนี้", size_pt=13.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=0)
+        _add_p(doc, f"สัปดาห์ที่  {w_no}   {w_range}", size_pt=13.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=2)
 
         # 9-column table matching Excel layout (total width = 18.6 cm)
+        # Row 0: ข้อมูลการสอน (full-width merged header)
+        # Row 1-2: 2-tier column headers
+        # Row 3..: entries (at least 8 rows for clean form look)
+        # Last row: รวม
         col_w = [1.4, 2.15, 1.5, 2.0, 5.3, 2.2, 0.95, 0.95, 2.15]
         entries = w.get("entries") or []
-        row_count = max(len(entries), 1)
-        tbl = doc.add_table(rows=2 + row_count + 1, cols=9)
+        row_count = max(len(entries), 8)
+        tbl = doc.add_table(rows=3 + row_count + 1, cols=9)
+
+        # Row 0: ข้อมูลการสอน
+        tbl.rows[0].cells[0].merge(tbl.rows[0].cells[8])
+        p_info = tbl.rows[0].cells[0].paragraphs[0]
+        p_info.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_info.paragraph_format.space_before = Pt(0)
+        p_info.paragraph_format.space_after = Pt(0)
+        _apply_font(p_info.add_run("ข้อมูลการสอน"), size_pt=12.5, bold=True)
+        tbl.rows[0].cells[0].vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+
         headers_top = ["วัน", "ว/ด/ป", "แผนก/ชั้น", "รหัสวิชา", "วิชา", "ช่วงเวลา", "คาบ", "", "หมายเหตุ"]
         for c_idx, txt in enumerate(headers_top):
-            cell = tbl.rows[0].cells[c_idx]
-            p = cell.paragraphs[0]
-            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            p.paragraph_format.space_before = Pt(0)
-            p.paragraph_format.space_after = Pt(0)
-            if txt:
-                _apply_font(p.add_run(txt), size_pt=12.0, bold=True)
-            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-
-        # Sub-headers for คาบ -> ปวช / ปวส
-        for c_idx, sub_txt in [(6, "ปวช"), (7, "ปวส")]:
             cell = tbl.rows[1].cells[c_idx]
             p = cell.paragraphs[0]
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p.paragraph_format.space_before = Pt(0)
             p.paragraph_format.space_after = Pt(0)
-            _apply_font(p.add_run(sub_txt), size_pt=11.5, bold=True)
+            if txt:
+                _apply_font(p.add_run(txt), size_pt=11.5, bold=True)
             cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
 
-        # Merge headers
-        tbl.rows[0].cells[6].merge(tbl.rows[0].cells[7])
+        # Sub-headers for คาบ -> ปวช / ปวส
+        for c_idx, sub_txt in [(6, "ปวช"), (7, "ปวส")]:
+            cell = tbl.rows[2].cells[c_idx]
+            p = cell.paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
+            _apply_font(p.add_run(sub_txt), size_pt=11.0, bold=True)
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+
+        # Merge 2-tier headers
+        tbl.rows[1].cells[6].merge(tbl.rows[1].cells[7])
         for c_idx in [0, 1, 2, 3, 4, 5, 8]:
-            tbl.rows[0].cells[c_idx].merge(tbl.rows[1].cells[c_idx])
+            tbl.rows[1].cells[c_idx].merge(tbl.rows[2].cells[c_idx])
 
         w_sum_periods = 0.0
         for r_i in range(row_count):
-            row = tbl.rows[2 + r_i]
+            row = tbl.rows[3 + r_i]
             e = entries[r_i] if r_i < len(entries) else {}
             is_holiday = bool(e.get("is_holiday"))
             hrs = float(e.get("periods") or 0)
@@ -608,7 +624,7 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
                 (to_thai_digits(str(e.get("date_text") or "")), WD_ALIGN_PARAGRAPH.CENTER),
                 (to_thai_digits(str(e.get("class_group") or "")), WD_ALIGN_PARAGRAPH.CENTER),
                 (to_thai_digits(str(e.get("course_code") or "")), WD_ALIGN_PARAGRAPH.CENTER),
-                (str(e.get("course_name") or ""), WD_ALIGN_PARAGRAPH.LEFT),
+                (str(e.get("course_name") or ""), WD_ALIGN_PARAGRAPH.LEFT if e.get("course_name") else WD_ALIGN_PARAGRAPH.CENTER),
                 (to_thai_digits(str(e.get("time_range") or "")), WD_ALIGN_PARAGRAPH.CENTER),
                 (pvc_txt, WD_ALIGN_PARAGRAPH.CENTER),
                 (pvs_txt, WD_ALIGN_PARAGRAPH.CENTER),
@@ -620,24 +636,24 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
                 p.alignment = align
                 p.paragraph_format.space_before = Pt(0)
                 p.paragraph_format.space_after = Pt(0)
-                _apply_font(p.add_run(txt), size_pt=11.5)
+                _apply_font(p.add_run(txt), size_pt=11.0)
                 cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
 
         # Total row
-        tot_row = tbl.rows[2 + row_count]
+        tot_row = tbl.rows[3 + row_count]
         tot_p_lbl = tot_row.cells[4].paragraphs[0]
-        tot_p_lbl.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        tot_p_lbl.alignment = WD_ALIGN_PARAGRAPH.CENTER
         tot_p_lbl.paragraph_format.space_before = Pt(0)
         tot_p_lbl.paragraph_format.space_after = Pt(0)
-        _apply_font(tot_p_lbl.add_run("รวม"), size_pt=12.0, bold=True)
+        _apply_font(tot_p_lbl.add_run("รวม"), size_pt=11.5, bold=True)
         tot_row.cells[6].merge(tot_row.cells[7])
         tot_p_val = tot_row.cells[6].paragraphs[0]
         tot_p_val.alignment = WD_ALIGN_PARAGRAPH.CENTER
         tot_p_val.paragraph_format.space_before = Pt(0)
         tot_p_val.paragraph_format.space_after = Pt(0)
-        _apply_font(tot_p_val.add_run(to_thai_digits(f"{w_sum_periods:g}")), size_pt=12.0, bold=True)
+        _apply_font(tot_p_val.add_run(to_thai_digits(f"{w_sum_periods:g}")), size_pt=11.5, bold=True)
 
-        _style_grid(tbl, col_w)
+        _style_grid(tbl, col_w, header_bg="FFFFFF")
         # Compact cell padding, explicit tblGrid & tcW, and fixed layout so LibreOffice respects exact column widths
         tbl_pr = tbl._tbl.tblPr
         if tbl_pr is not None:
@@ -659,7 +675,7 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
         for r_idx, row in enumerate(tbl.rows):
             for c_idx, cell in enumerate(row.cells):
                 tc_pr = cell._tc.get_or_add_tcPr()
-                if r_idx >= 2 and c_idx < len(col_w) and not (r_idx == len(tbl.rows) - 1 and c_idx in (6, 7)):
+                if r_idx >= 3 and c_idx < len(col_w) and not (r_idx == len(tbl.rows) - 1 and c_idx in (6, 7)):
                     for old_w in tc_pr.findall(qn("w:tcW")):
                         tc_pr.remove(old_w)
                     tc_pr.append(parse_xml(f'<w:tcW {nsdecls("w")} w:w="{int(round(col_w[c_idx] * 567))}" w:type="dxa"/>'))
@@ -668,15 +684,11 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
                 tc_pr.append(
                     parse_xml(
                         f'<w:tcMar {nsdecls("w")}>'
-                        f'<w:top w:w="25" w:type="dxa"/><w:left w:w="50" w:type="dxa"/>'
-                        f'<w:bottom w:w="25" w:type="dxa"/><w:right w:w="50" w:type="dxa"/>'
+                        f'<w:top w:w="20" w:type="dxa"/><w:left w:w="45" w:type="dxa"/>'
+                        f'<w:bottom w:w="20" w:type="dxa"/><w:right w:w="45" w:type="dxa"/>'
                         f"</w:tcMar>"
                     )
                 )
-                if r_idx == 1:
-                    for old in tc_pr.findall(qn("w:shd")):
-                        tc_pr.remove(old)
-                    tc_pr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="F1F5F9"/>'))
 
         # Summary block
         w_claim_hours = float(w.get("claim_hours") if w.get("claim_hours") is not None else max(0.0, w_sum_periods - base_hours))
@@ -688,34 +700,47 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
         w_sub_for = str(w.get("sub_for") or "")
         w_total_amt = round(w_claim_amt + w_sub_amt, 2)
 
-        _add_p(doc, "สรุป", size_pt=13.0, bold=True, before_pt=2, after_pt=0.5)
+        p_sum_hdr = _add_p(doc, "", size_pt=12.5, bold=True, before_pt=2, after_pt=0.5)
+        r_sum = p_sum_hdr.add_run("สรุป")
+        _apply_font(r_sum, size_pt=12.5, bold=True)
+        r_sum.underline = True
+
         _add_p(
             doc,
-            to_thai_digits(f"จำนวนที่ขอเบิก  {w_claim_hours:g}  ชั่วโมง   อัตราชั่วโมงละ  {w_rate:,.0f}  บาท   เป็นเงิน  {w_claim_amt:,.0f}  บาท"),
-            size_pt=12.5,
-            indent_cm=0.6,
+            to_thai_digits(f"จำนวนที่ขอเบิก   {w_claim_hours:g}   ชั่วโมง   อัตราชั่วโมงละ   {w_rate:,.0f}   บาท   เป็นเงิน   {w_claim_amt:,.0f}   บาท"),
+            size_pt=12.0,
+            indent_cm=1.0,
             before_pt=0,
             after_pt=0.5,
         )
         if w_sub_hours > 0:
             _add_p(
                 doc,
-                to_thai_digits(f"จำนวนที่ขอเบิก  {w_sub_hours:g}  ชั่วโมง   อัตราชั่วโมงละ  {w_sub_rate:,.0f}  บาท   เป็นเงิน  {w_sub_amt:,.0f}  บาท  (สอนแทน {w_sub_for})"),
-                size_pt=12.5,
-                indent_cm=0.6,
+                to_thai_digits(f"จำนวนที่ขอเบิก   {w_sub_hours:g}   ชั่วโมง   อัตราชั่วโมงละ   {w_sub_rate:,.0f}   บาท   เป็นเงิน   {w_sub_amt:,.0f}   บาท  (สอนแทน {w_sub_for})"),
+                size_pt=12.0,
+                indent_cm=1.0,
+                before_pt=0,
+                after_pt=0.5,
+            )
+        else:
+            _add_p(
+                doc,
+                "จำนวนที่ขอเบิก  ............... ชั่วโมง   อัตราชั่วโมงละ  ........  บาท   เป็นเงิน  ...................  บาท  (สอนแทน ........................................)",
+                size_pt=12.0,
+                indent_cm=1.0,
                 before_pt=0,
                 after_pt=0.5,
             )
         _add_p(
             doc,
-            to_thai_digits(f"รวมเป็นเงิน  {w_total_amt:,.0f}  บาท"),
-            size_pt=13.0,
+            to_thai_digits(f"รวมเป็นเงิน   {w_total_amt:,.0f}   บาท"),
+            size_pt=12.5,
             bold=True,
-            align=WD_ALIGN_PARAGRAPH.RIGHT,
-            before_pt=1,
-            after_pt=1.5,
+            align=WD_ALIGN_PARAGRAPH.CENTER,
+            before_pt=0.5,
+            after_pt=1,
         )
-        _add_p(doc, "ข้าพเจ้าขอรับรองว่าข้อมูลดังกล่าวเป็นจริงทุกประการ", size_pt=12.5, indent_cm=0.6, before_pt=0, after_pt=1.5)
+        _add_p(doc, "ข้าพเจ้าขอรับรองว่าข้อมูลดังกล่าวเป็นจริงทุกประการ", size_pt=12.0, indent_cm=1.0, before_pt=0, after_pt=1)
 
         def _borderless_sig_row(items: list[tuple[str, str, str, str]], col_cm: float) -> None:
             stbl = doc.add_table(rows=1, cols=len(items))
@@ -738,24 +763,24 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
                 p0.paragraph_format.space_before = Pt(0)
                 p0.paragraph_format.space_after = Pt(0)
                 if top_note:
-                    _apply_font(p0.add_run(top_note), size_pt=11.5, bold=True)
+                    _apply_font(p0.add_run(top_note), size_pt=11.0, bold=True)
                     p_sig = c.add_paragraph()
                     p_sig.alignment = WD_ALIGN_PARAGRAPH.CENTER
                     p_sig.paragraph_format.space_before = Pt(0)
                     p_sig.paragraph_format.space_after = Pt(0)
                 else:
                     p_sig = p0
-                _apply_font(p_sig.add_run(f"ลงชื่อ........................{role_lbl}"), size_pt=11.5)
+                _apply_font(p_sig.add_run(f"ลงชื่อ......................{role_lbl}"), size_pt=11.0)
                 p_nm = c.add_paragraph()
                 p_nm.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 p_nm.paragraph_format.space_before = Pt(0)
                 p_nm.paragraph_format.space_after = Pt(0)
-                _apply_font(p_nm.add_run(f"({nm})"), size_pt=11.5)
+                _apply_font(p_nm.add_run(f"({nm})"), size_pt=11.0)
                 p_dt = c.add_paragraph()
                 p_dt.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 p_dt.paragraph_format.space_before = Pt(0)
-                p_dt.paragraph_format.space_after = Pt(1.5)
-                _apply_font(p_dt.add_run(dt_txt), size_pt=11.0)
+                p_dt.paragraph_format.space_after = Pt(1)
+                _apply_font(p_dt.add_run(dt_txt), size_pt=10.5)
 
         _borderless_sig_row(
             [
@@ -767,7 +792,7 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
         _borderless_sig_row(
             [
                 ("ได้ผ่านการตรวจสอบแล้ว", "หัวหน้าแผนกวิชา", dept_head, w_sign_date),
-                ("ได้ผ่านการตรวจสอบแล้ว", "หัวหน้างานพัฒนาหลักสูตรฯ", curriculum_head, "......../......../........"),
+                ("ได้ผ่านการตรวจสอบแล้ว", "หัวหน้างานพัฒนาหลักสูตรและการจัดการเรียนรู้", curriculum_head, "......../......../........"),
             ],
             9.3,
         )
