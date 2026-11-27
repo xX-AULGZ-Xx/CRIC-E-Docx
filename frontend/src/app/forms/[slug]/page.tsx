@@ -11,8 +11,65 @@ import { api, API_BASE, CourseRecord, UserProfile } from "@/lib/api";
 import { DIVISION_FORM_META, DivisionFormSlug } from "@/lib/divisionDocuments";
 import { toastError, toastInfo, toastSuccess } from "@/lib/swal";
 
+const THAI_MONTHS_FULL = [
+  "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+  "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
+];
+const THAI_MONTHS_SHORT = [
+  "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+  "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
+];
+const THAI_WEEKDAYS = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
+
+function parseIsoDateLocal(iso: string): Date | null {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function addDaysIso(iso: string, days: number): string {
+  const dt = parseIsoDateLocal(iso);
+  if (!dt) return "";
+  dt.setDate(dt.getDate() + days);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatShortThaiDate(iso: string): string {
+  const dt = parseIsoDateLocal(iso);
+  if (!dt) return "";
+  return `${dt.getDate()}/${THAI_MONTHS_SHORT[dt.getMonth()]}/${dt.getFullYear() + 543}`;
+}
+
+function formatSpacedShortThaiDate(iso: string): string {
+  const dt = parseIsoDateLocal(iso);
+  if (!dt) return "";
+  return `${dt.getDate()} / ${THAI_MONTHS_SHORT[dt.getMonth()]} / ${dt.getFullYear() + 543}`;
+}
+
+function formatThaiRange(startIso: string, endIso: string): string {
+  const d1 = parseIsoDateLocal(startIso);
+  const d2 = parseIsoDateLocal(endIso);
+  if (!d1 && !d2) return "ระหว่างวันที่ ....... เดือน ............... พ.ศ. 2569 ถึงวันที่ ....... เดือน ............... พ.ศ. 2569";
+  const sPart = d1
+    ? `ระหว่างวันที่ ${d1.getDate()} เดือน ${THAI_MONTHS_FULL[d1.getMonth()]} พ.ศ. ${d1.getFullYear() + 543}`
+    : "ระหว่างวันที่ ....... เดือน ............... พ.ศ. 2569";
+  const ePart = d2
+    ? `ถึงวันที่ ${d2.getDate()} เดือน ${THAI_MONTHS_FULL[d2.getMonth()]} พ.ศ. ${d2.getFullYear() + 543}`
+    : "ถึงวันที่ ....... เดือน ............... พ.ศ. 2569";
+  return `${sPart} ${ePart}`;
+}
+
+function getThaiDayName(iso: string): string {
+  const dt = parseIsoDateLocal(iso);
+  return dt ? THAI_WEEKDAYS[dt.getDay()] : "";
+}
+
 interface OverloadEntry {
   day_name: string;
+  date_iso?: string;
   date_text: string;
   class_group: string;
   course_code: string;
@@ -26,7 +83,10 @@ interface OverloadEntry {
 
 interface OverloadWeek {
   week_no: number;
+  start_date?: string;
+  end_date?: string;
   date_range_text: string;
+  sign_date_iso?: string;
   sign_date_text: string;
   entries: OverloadEntry[];
   claim_hours_override: number | null;
@@ -36,10 +96,11 @@ interface OverloadWeek {
   sub_for: string;
 }
 
-function emptyOverloadEntry(dayName = "จันทร์"): OverloadEntry {
+function emptyOverloadEntry(dayName = "จันทร์", dateIso = ""): OverloadEntry {
   return {
     day_name: dayName,
-    date_text: "",
+    date_iso: dateIso,
+    date_text: dateIso ? formatShortThaiDate(dateIso) : "",
     class_group: "ปวช.2",
     course_code: "",
     course_name: "",
@@ -54,7 +115,10 @@ function emptyOverloadEntry(dayName = "จันทร์"): OverloadEntry {
 function emptyOverloadWeek(weekNo = 1, rate = 200): OverloadWeek {
   return {
     week_no: weekNo,
+    start_date: "",
+    end_date: "",
     date_range_text: "ระหว่างวันที่ ....... เดือน ............... พ.ศ. 2569 ถึงวันที่ ....... เดือน ............... พ.ศ. 2569",
+    sign_date_iso: "",
     sign_date_text: "",
     entries: [
       emptyOverloadEntry("จันทร์"),
@@ -423,7 +487,10 @@ export default function DivisionDynamicFormPage() {
           const claimHrs = w.claim_hours_override !== null ? w.claim_hours_override : Math.max(0, wSum - baseLoadHours);
           return {
             week_no: w.week_no,
+            start_date: w.start_date || "",
+            end_date: w.end_date || "",
             date_range_text: w.date_range_text,
+            sign_date_iso: w.sign_date_iso || "",
             sign_date_text: w.sign_date_text,
             entries: w.entries.filter((e) => e.day_name.trim() || e.course_code.trim() || e.course_name.trim()),
             claim_hours: claimHrs,
@@ -1032,14 +1099,31 @@ export default function DivisionDynamicFormPage() {
                               setOverloadWeeks([emptyOverloadWeek(1, overloadDefaultRate)]);
                               return;
                             }
-                            setOverloadWeeks((prev) => [
-                              ...prev,
-                              {
-                                ...last,
-                                week_no: Number(last.week_no || prev.length) + 1,
-                                entries: last.entries.map((e) => ({ ...e })),
-                              },
-                            ]);
+                            setOverloadWeeks((prev) => {
+                              const nextStart = last.start_date ? addDaysIso(last.start_date, 7) : "";
+                              const nextEnd = last.end_date ? addDaysIso(last.end_date, 7) : "";
+                              const nextSignIso = last.sign_date_iso ? addDaysIso(last.sign_date_iso, 7) : nextEnd;
+                              return [
+                                ...prev,
+                                {
+                                  ...last,
+                                  week_no: Number(last.week_no || prev.length) + 1,
+                                  start_date: nextStart,
+                                  end_date: nextEnd,
+                                  date_range_text: nextStart || nextEnd ? formatThaiRange(nextStart, nextEnd) : last.date_range_text,
+                                  sign_date_iso: nextSignIso,
+                                  sign_date_text: nextSignIso ? formatSpacedShortThaiDate(nextSignIso) : last.sign_date_text,
+                                  entries: last.entries.map((e) => {
+                                    const shiftedIso = e.date_iso ? addDaysIso(e.date_iso, 7) : "";
+                                    return {
+                                      ...e,
+                                      date_iso: shiftedIso,
+                                      date_text: shiftedIso ? formatShortThaiDate(shiftedIso) : e.date_text,
+                                    };
+                                  }),
+                                },
+                              ];
+                            });
                           }}
                           className="inline-flex items-center gap-1 rounded border border-blue-200 bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] hover:bg-blue-100"
                         >
@@ -1093,31 +1177,86 @@ export default function DivisionDynamicFormPage() {
                           </div>
 
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                            <div className="sm:col-span-2">
-                              <label className="mb-0.5 block text-[11px] font-semibold text-[#475569]">ช่วงวันที่ในสัปดาห์</label>
+                            <div>
+                              <label className="mb-0.5 block text-[11px] font-semibold text-[#475569]">ตั้งแต่วันที่</label>
                               <input
-                                type="text"
-                                value={w.date_range_text}
-                                onChange={(e) =>
-                                  setOverloadWeeks((prev) => prev.map((x, i) => (i === wIdx ? { ...x, date_range_text: e.target.value } : x)))
-                                }
-                                placeholder="ระหว่างวันที่ 10 เดือน สิงหาคม พ.ศ. 2569 ถึงวันที่ 14 เดือน สิงหาคม พ.ศ. 2569"
+                                type="date"
+                                value={w.start_date || ""}
+                                onChange={(e) => {
+                                  const sIso = e.target.value;
+                                  setOverloadWeeks((prev) =>
+                                    prev.map((x, i) => {
+                                      if (i !== wIdx) return x;
+                                      const eIso = !x.end_date || x.end_date < sIso ? (sIso ? addDaysIso(sIso, 4) : "") : x.end_date;
+                                      const signIso = x.sign_date_iso || eIso;
+                                      const dayOffsetMap: Record<string, number> = { จันทร์: 0, อังคาร: 1, พุธ: 2, พฤหัสบดี: 3, ศุกร์: 4 };
+                                      return {
+                                        ...x,
+                                        start_date: sIso,
+                                        end_date: eIso,
+                                        date_range_text: formatThaiRange(sIso, eIso),
+                                        sign_date_iso: signIso,
+                                        sign_date_text: signIso ? formatSpacedShortThaiDate(signIso) : x.sign_date_text,
+                                        entries: x.entries.map((en) => {
+                                          if (!sIso || !(en.day_name in dayOffsetMap)) return en;
+                                          const dIso = addDaysIso(sIso, dayOffsetMap[en.day_name]);
+                                          return { ...en, date_iso: dIso, date_text: formatShortThaiDate(dIso) };
+                                        }),
+                                      };
+                                    })
+                                  );
+                                }}
+                                className="ledger-input bg-white py-1 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-0.5 block text-[11px] font-semibold text-[#475569]">ถึงวันที่</label>
+                              <input
+                                type="date"
+                                value={w.end_date || ""}
+                                onChange={(e) => {
+                                  const eIso = e.target.value;
+                                  setOverloadWeeks((prev) =>
+                                    prev.map((x, i) => {
+                                      if (i !== wIdx) return x;
+                                      const signIso = x.sign_date_iso || eIso;
+                                      return {
+                                        ...x,
+                                        end_date: eIso,
+                                        date_range_text: formatThaiRange(x.start_date || "", eIso),
+                                        sign_date_iso: signIso,
+                                        sign_date_text: signIso ? formatSpacedShortThaiDate(signIso) : x.sign_date_text,
+                                      };
+                                    })
+                                  );
+                                }}
                                 className="ledger-input bg-white py-1 text-xs"
                               />
                             </div>
                             <div>
                               <label className="mb-0.5 block text-[11px] font-semibold text-[#475569]">วันที่ลงชื่อท้ายสัปดาห์</label>
                               <input
-                                type="text"
-                                value={w.sign_date_text}
-                                onChange={(e) =>
-                                  setOverloadWeeks((prev) => prev.map((x, i) => (i === wIdx ? { ...x, sign_date_text: e.target.value } : x)))
-                                }
-                                placeholder="เช่น 14 / ส.ค. / 2569"
+                                type="date"
+                                value={w.sign_date_iso || ""}
+                                onChange={(e) => {
+                                  const sIso = e.target.value;
+                                  setOverloadWeeks((prev) =>
+                                    prev.map((x, i) =>
+                                      i === wIdx
+                                        ? { ...x, sign_date_iso: sIso, sign_date_text: sIso ? formatSpacedShortThaiDate(sIso) : "" }
+                                        : x
+                                    )
+                                  );
+                                }}
                                 className="ledger-input bg-white py-1 text-xs"
                               />
                             </div>
                           </div>
+                          {(w.start_date || w.end_date) && (
+                            <div className="rounded bg-white px-2.5 py-1 text-[11px] text-[#475569] border border-[#E2E8F0]">
+                              ข้อความในเอกสาร: <span className="font-medium text-[#0F172A]">{w.date_range_text}</span>
+                            </div>
+                          )}
 
                           {/* Schedule rows */}
                           <div className="space-y-1.5">
@@ -1139,19 +1278,34 @@ export default function DivisionDynamicFormPage() {
                                   className="ledger-input col-span-3 py-1 text-[11px] sm:col-span-2"
                                 />
                                 <input
-                                  type="text"
-                                  placeholder="ว/ด/ป"
-                                  value={ent.date_text}
-                                  onChange={(e) =>
+                                  type="date"
+                                  title="เลือก ว/ด/ป"
+                                  value={ent.date_iso || ""}
+                                  onChange={(e) => {
+                                    const dIso = e.target.value;
+                                    const autoDay = getThaiDayName(dIso);
+                                    const autoShort = formatShortThaiDate(dIso);
                                     setOverloadWeeks((prev) =>
                                       prev.map((wk, wi) =>
                                         wi === wIdx
-                                          ? { ...wk, entries: wk.entries.map((en, ei) => (ei === eIdx ? { ...en, date_text: e.target.value } : en)) }
+                                          ? {
+                                              ...wk,
+                                              entries: wk.entries.map((en, ei) =>
+                                                ei === eIdx
+                                                  ? {
+                                                      ...en,
+                                                      date_iso: dIso,
+                                                      date_text: autoShort || en.date_text,
+                                                      day_name: autoDay || en.day_name,
+                                                    }
+                                                  : en
+                                              ),
+                                            }
                                           : wk
                                       )
-                                    )
-                                  }
-                                  className="ledger-input col-span-4 py-1 text-[11px] sm:col-span-2"
+                                    );
+                                  }}
+                                  className="ledger-input col-span-5 py-1 text-[11px] sm:col-span-3"
                                 />
                                 <input
                                   type="text"
