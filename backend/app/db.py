@@ -165,6 +165,24 @@ class Database:
                         "CREATE INDEX IF NOT EXISTS idx_notifications_recipient "
                         "ON notifications (lower(recipient_email), is_read, created_at DESC);"
                     )
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS user_documents (
+                          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                          owner_email TEXT NOT NULL,
+                          title TEXT NOT NULL,
+                          category TEXT NOT NULL DEFAULT 'เอกสารส่วนตัว',
+                          notes TEXT DEFAULT '',
+                          original_filename TEXT NOT NULL,
+                          storage_filename TEXT NOT NULL,
+                          content_type TEXT DEFAULT '',
+                          file_size INTEGER NOT NULL DEFAULT 0,
+                          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                        );
+                        CREATE INDEX IF NOT EXISTS idx_user_documents_owner
+                          ON user_documents (lower(owner_email), created_at DESC);
+                        """
+                    )
             except Exception:
                 pass
             return
@@ -312,6 +330,21 @@ class Database:
                   ON notifications (lower(recipient_email), is_read, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_courses_instructor
                   ON courses (lower(instructor_email), updated_at DESC);
+
+                CREATE TABLE IF NOT EXISTS user_documents (
+                  id TEXT PRIMARY KEY,
+                  owner_email TEXT NOT NULL,
+                  title TEXT NOT NULL,
+                  category TEXT NOT NULL DEFAULT 'เอกสารส่วนตัว',
+                  notes TEXT DEFAULT '',
+                  original_filename TEXT NOT NULL,
+                  storage_filename TEXT NOT NULL,
+                  content_type TEXT DEFAULT '',
+                  file_size INTEGER NOT NULL DEFAULT 0,
+                  created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_user_documents_owner
+                  ON user_documents (lower(owner_email), created_at DESC);
                 """
             )
             for alter_sql in (
@@ -1332,6 +1365,59 @@ class Database:
                 f"DELETE FROM notifications WHERE {id_cond} AND lower(recipient_email) IN ({placeholders})",
                 (notif_id, *clean),
             )
+            return (cur.rowcount or 0) > 0
+
+    # --- Personal Document Vault (user_documents) ---
+    def list_user_documents(self, owner_email: str) -> list[dict[str, Any]]:
+        p = self._ph()
+        with self._conn() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM user_documents WHERE lower(owner_email) = {p} ORDER BY created_at DESC",
+                (owner_email.strip().lower(),),
+            ).fetchall()
+            return [self._row_to_dict(r) for r in rows]
+
+    def get_user_document(self, doc_id: str) -> dict[str, Any] | None:
+        p = self._ph()
+        id_cond = f"id::text = {p}" if self.use_pg else f"id = {p}"
+        with self._conn() as conn:
+            row = conn.execute(f"SELECT * FROM user_documents WHERE {id_cond}", (doc_id,)).fetchone()
+            return self._row_to_dict(row) if row else None
+
+    def create_user_document(self, data: dict[str, Any]) -> dict[str, Any]:
+        p = self._ph()
+        now = _now_iso()
+        doc_id = str(data.get("id") or uuid.uuid4())
+        with self._conn() as conn:
+            conn.execute(
+                f"""
+                INSERT INTO user_documents (
+                  id, owner_email, title, category, notes,
+                  original_filename, storage_filename, content_type, file_size, created_at
+                ) VALUES ({','.join([p] * 10)})
+                """,
+                (
+                    doc_id,
+                    str(data.get("owner_email") or "").strip().lower(),
+                    str(data.get("title") or "").strip(),
+                    str(data.get("category") or "เอกสารส่วนตัว").strip(),
+                    str(data.get("notes") or "").strip(),
+                    str(data.get("original_filename") or "").strip(),
+                    str(data.get("storage_filename") or "").strip(),
+                    str(data.get("content_type") or "").strip(),
+                    int(data.get("file_size") or 0),
+                    now,
+                ),
+            )
+        created = self.get_user_document(doc_id)
+        assert created is not None
+        return created
+
+    def delete_user_document(self, doc_id: str) -> bool:
+        p = self._ph()
+        id_cond = f"id::text = {p}" if self.use_pg else f"id = {p}"
+        with self._conn() as conn:
+            cur = conn.execute(f"DELETE FROM user_documents WHERE {id_cond}", (doc_id,))
             return (cur.rowcount or 0) > 0
 
 

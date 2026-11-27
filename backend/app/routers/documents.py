@@ -10,11 +10,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from app.config import RENDERED_DIR
+from app.config import RENDERED_DIR, USER_VAULT_DIR
 from app.db import db
 from app.engine.generate_doc import generate_document_with_report, inject_order_catchwords_if_multipage
 from app.engine.pdf_converter import convert_docx_to_pdf, render_pdf_pages_to_png
@@ -679,3 +679,159 @@ def download_rendered_file(filename: str, download: bool = False):
             "Content-Disposition": f"{disp_type}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded_name}"
         },
     )
+
+
+VAULT_ALLOWED_EXTS = {".pdf", ".docx", ".doc", ".xlsx", ".xls", ".jpg", ".jpeg", ".png", ".webp"}
+VAULT_MAX_BYTES = 20 * 1024 * 1024
+
+
+def _vault_owner_email(user: dict[str, Any]) -> str:
+    return str(user.get("email") or user.get("username") or "").strip().lower()
+
+
+def _vault_media_type(ext: str) -> str:
+    return {
+        ".pdf": "application/pdf",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".doc": "application/msword",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".xls": "application/vnd.ms-excel",
+    }.get(ext.lower(), "application/octet-stream")
+
+
+@router.get("/profile/documents")
+def list_profile_documents(
+    category: str = "",
+    q: str = "",
+    x_user_email: str | None = Header(default=None),
+):
+    user = resolve_current_user(x_user_email)
+    owner = _vault_owner_email(user)
+    items = db.list_user_documents(owner)
+    cat = category.strip()
+    term = q.strip().lower()
+    if cat and cat != "ทั้งหมด":
+        items = [d for d in items if (d.get("category") or "") == cat]
+    if term:
+        items = [
+            d
+            for d in items
+            if term in (d.get("title") or "").lower()
+            or term in (d.get("original_filename") or "").lower()
+            or term in (d.get("notes") or "").lower()
+            or term in (d.get("category") or "").lower()
+        ]
+    return {"documents": items}
+
+
+@router.post("/profile/documents")
+async def upload_profile_documents(
+    files: list[UploadFile] = File(...),
+    title: str = Form(""),
+    category: str = Form("เอกสารส่วนตัว"),
+    notes: str = Form(""),
+    x_user_email: str | None = Header(default=None),
+):
+    user = resolve_current_user(x_user_email)
+    owner = _vault_owner_email(user)
+    if not files:
+        raise HTTPException(status_code=400, detail="กรุณาเลือกไฟล์อย่างน้อย 1 ไฟล์")
+
+    USER_VAULT_DIR.mkdir(parents=True, exist_ok=True)
+    saved_items: list[dict[str, Any]] = []
+    clean_cat = category.strip() or "เอกสารส่วนตัว"
+    clean_notes = notes.strip()
+    base_title = title.strip()
+
+    for idx, f in enumerate(files):
+        orig_name = Path(f.filename or f"document_{idx + 1}").name
+        ext = Path(orig_name).suffix.lower()
+        if ext not in VAULT_ALLOWED_EXTS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"ไม่รองรับไฟล์ {orig_name} (รองรับเฉพาะ .pdf, .docx, .doc, .xlsx, .xls, .jpg, .png, .webp)",
+            )
+        data = await f.read()
+        if len(data) > VAULT_MAX_BYTES:
+            raise HTTPException(status_code=400, detail=f"ไฟล์ {orig_name} มีขนาดเกิน 20 MB")
+        if len(data) == 0:
+            raise HTTPException(status_code=400, detail=f"ไฟล์ {orig_name} ว่างเปล่า")
+
+        storage_name = f"vault_{uuid.uuid4().hex[:14]}{ext}"
+        target = (USER_VAULT_DIR / storage_name).resolve()
+        target.write_bytes(data)
+
+        doc_title = base_title if (base_title and len(files) == 1) else (f"{base_title} ({orig_name})" if base_title else Path(orig_name).stem)
+        created = db.create_user_document(
+            {
+                "owner_email": owner,
+                "title": doc_title,
+                "category": clean_cat,
+                "notes": clean_notes,
+                "original_filename": orig_name,
+                "storage_filename": storage_name,
+                "content_type": f.content_type or _vault_media_type(ext),
+                "file_size": len(data),
+            }
+        )
+        saved_items.append(created)
+
+    db.add_audit_log(None, owner, "profile_documents_uploaded", {"count": len(saved_items), "category": clean_cat})
+    return {"documents": saved_items}
+
+
+@router.get("/profile/documents/{doc_id}/file")
+def get_profile_document_file(
+    doc_id: str,
+    download: bool = False,
+    x_user_email: str | None = Header(default=None),
+):
+    user = resolve_current_user(x_user_email)
+    owner = _vault_owner_email(user)
+    doc = db.get_user_document(doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="ไม่พบเอกสารในคลังส่วนตัว")
+    if str(doc.get("owner_email") or "").strip().lower() != owner:
+        raise HTTPException(status_code=403, detail="ไม่มีสิทธิ์เข้าถึงเอกสารส่วนตัวของผู้อื่น")
+
+    target = (USER_VAULT_DIR / str(doc.get("storage_filename") or "")).resolve()
+    if not str(target).startswith(str(USER_VAULT_DIR.resolve())) or not target.exists():
+        raise HTTPException(status_code=404, detail="ไม่พบไฟล์บนเซิร์ฟเวอร์")
+
+    orig_name = str(doc.get("original_filename") or target.name)
+    ext = target.suffix.lower()
+    encoded_name = quote(orig_name)
+    ascii_fallback = orig_name.encode("ascii", "ignore").decode("ascii") or f"document{ext}"
+    disp_type = "attachment" if download else "inline"
+    return FileResponse(
+        path=str(target),
+        media_type=doc.get("content_type") or _vault_media_type(ext),
+        headers={
+            "Content-Disposition": f"{disp_type}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded_name}"
+        },
+    )
+
+
+@router.delete("/profile/documents/{doc_id}")
+def delete_profile_document(
+    doc_id: str,
+    x_user_email: str | None = Header(default=None),
+):
+    user = resolve_current_user(x_user_email)
+    owner = _vault_owner_email(user)
+    doc = db.get_user_document(doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="ไม่พบเอกสารในคลังส่วนตัว")
+    if str(doc.get("owner_email") or "").strip().lower() != owner:
+        raise HTTPException(status_code=403, detail="ไม่มีสิทธิ์ลบเอกสารส่วนตัวของผู้อื่น")
+
+    target = (USER_VAULT_DIR / str(doc.get("storage_filename") or "")).resolve()
+    if str(target).startswith(str(USER_VAULT_DIR.resolve())) and target.exists():
+        target.unlink(missing_ok=True)
+    db.delete_user_document(doc_id)
+    db.add_audit_log(None, owner, "profile_document_deleted", {"doc_id": doc_id})
+    return {"ok": True}

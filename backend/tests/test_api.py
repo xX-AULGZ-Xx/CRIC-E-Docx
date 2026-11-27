@@ -725,3 +725,54 @@ def test_order_committee_layout_and_draft_roster():
     assert doc.tables[0].rows[0].cells[1].text == "นายยุทธการ"
     assert doc.tables[0].rows[0].cells[2].text == "ตั้งปัญญาศักดิ์"
     assert doc.tables[0].rows[0].cells[3].text == "ประธานกรรมการ"
+
+
+def test_profile_document_vault_upload_isolation_and_delete():
+    user_a = {"X-User-Email": "academic@cric.ac.th"}
+    user_b = {"X-User-Email": "saraban@cric.ac.th"}
+
+    # Reject disallowed extension
+    bad = client.post(
+        "/v1/profile/documents",
+        headers=user_a,
+        files=[("files", ("script.exe", b"MZ", "application/octet-stream"))],
+        data={"title": "bad", "category": "อื่นๆ"},
+    )
+    assert bad.status_code == 400
+
+    # Upload 2 valid files for User A
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00"
+        b"\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc```\x00\x00\x00\x04\x00\x01\xf6\x178U\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    up = client.post(
+        "/v1/profile/documents",
+        headers=user_a,
+        files=[
+            ("files", ("cert1.png", png_bytes, "image/png")),
+            ("files", ("guide.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n", "application/pdf")),
+        ],
+        data={"title": "เอกสารอบรม", "category": "เกียรติบัตร/อบรม", "notes": "2569"},
+    )
+    assert up.status_code == 200, up.text
+    docs = up.json()["documents"]
+    assert len(docs) == 2
+    doc_id = docs[0]["id"]
+
+    # User A sees both; filter by category works
+    lst_a = client.get("/v1/profile/documents?category=เกียรติบัตร/อบรม", headers=user_a)
+    assert lst_a.status_code == 200
+    assert len([d for d in lst_a.json()["documents"] if d["id"] == doc_id]) == 1
+
+    # User B does NOT see User A's files and gets 403 on download/delete
+    lst_b = client.get("/v1/profile/documents", headers=user_b)
+    assert lst_b.status_code == 200
+    assert all(d["id"] != doc_id for d in lst_b.json()["documents"])
+    assert client.get(f"/v1/profile/documents/{doc_id}/file", headers=user_b).status_code == 403
+    assert client.delete(f"/v1/profile/documents/{doc_id}", headers=user_b).status_code == 403
+
+    # User A can download inline/attachment and delete
+    dl = client.get(f"/v1/profile/documents/{doc_id}/file?download=1", headers=user_a)
+    assert dl.status_code == 200 and dl.content == png_bytes
+    for d in docs:
+        assert client.delete(f"/v1/profile/documents/{d['id']}", headers=user_a).status_code == 200

@@ -9,17 +9,22 @@ import {
   Clock,
   Download,
   ExternalLink,
+  Eye,
   FileCheck2,
   FileEdit,
   FilePlus2,
   FileText,
+  FolderArchive,
   GraduationCap,
   Loader2,
   PackageCheck,
   PenTool,
   Search,
   Settings,
+  Trash2,
+  Upload,
   UserCog,
+  X,
 } from "lucide-react";
 import {
   api,
@@ -28,9 +33,32 @@ import {
   DocumentRecord,
   formatUserSubtitle,
   UserProfile,
+  UserVaultDocumentRecord,
 } from "@/lib/api";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ROLE_CONFIG } from "@/lib/personnelConstants";
+import { toastError, toastSuccess } from "@/lib/swal";
+
+const VAULT_CATEGORIES = [
+  "คำสั่ง/ประกาศ",
+  "เอกสารการสอน",
+  "เกียรติบัตร/อบรม",
+  "เอกสารส่วนตัว",
+  "อื่นๆ",
+] as const;
+
+function formatFileSize(bytes: number): string {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function isPreviewableVaultFile(filename: string): "pdf" | "image" | null {
+  const low = (filename || "").toLowerCase();
+  if (low.endsWith(".pdf")) return "pdf";
+  if (low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp")) return "image";
+  return null;
+}
 
 type StatusFilter = "all" | "draft" | "pending" | "approved";
 
@@ -69,43 +97,138 @@ export default function UserDocumentHubPage() {
   const [me, setMe] = useState<UserProfile | null>(null);
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
   const [courses, setCourses] = useState<CourseRecord[]>([]);
+  const [vaultDocs, setVaultDocs] = useState<UserVaultDocumentRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+
+  // Personal Document Vault state
+  const [vaultTitle, setVaultTitle] = useState("");
+  const [vaultCategory, setVaultCategory] = useState<string>("เอกสารส่วนตัว");
+  const [vaultNotes, setVaultNotes] = useState("");
+  const [vaultFilterCat, setVaultFilterCat] = useState<string>("ทั้งหมด");
+  const [vaultSearch, setVaultSearch] = useState("");
+  const [vaultUploading, setVaultUploading] = useState(false);
+  const [vaultPreview, setVaultPreview] = useState<{
+    doc: UserVaultDocumentRecord;
+    kind: "pdf" | "image";
+    url: string;
+  } | null>(null);
 
   useEffect(() => {
     let mounted = true;
     async function loadHub() {
       setLoading(true);
       try {
-        const [meRes, docsRes, coursesRes] = await Promise.all([
+        const [meRes, docsRes, coursesRes, vaultRes] = await Promise.all([
           api.me().catch(() => null),
           api.listDocuments().catch(() => ({ documents: [] })),
-          api.listCourses(true).catch(() => ({ courses: [] })),
+          api.listCourses(true, true).catch(() => ({ courses: [] })),
+          api.listProfileDocuments().catch(() => ({ documents: [] })),
         ]);
         if (!mounted) return;
         setMe(meRes?.user || null);
         setDocs(docsRes.documents || []);
         setCourses(coursesRes.courses || []);
+        setVaultDocs(vaultRes.documents || []);
       } finally {
         if (mounted) setLoading(false);
       }
     }
     loadHub();
+    const handleReload = () => {
+      loadHub();
+    };
+    window.addEventListener("cric-user-changed", handleReload);
+    window.addEventListener("cric-profile-updated", handleReload);
     return () => {
       mounted = false;
+      window.removeEventListener("cric-user-changed", handleReload);
+      window.removeEventListener("cric-profile-updated", handleReload);
     };
   }, []);
 
   const myDocs = useMemo(() => {
-    if (!me) return docs;
+    if (!me) return [];
     const myIdent = (me.email || me.username || me.id || "").toLowerCase();
-    const owned = docs.filter((d) => {
+    return docs.filter((d) => {
       if ((d.created_by || "").toLowerCase() === myIdent) return true;
       return (d.approval_steps || []).some((s) => (s.assignee_email || "").toLowerCase() === myIdent);
     });
-    return owned.length > 0 ? owned : docs;
   }, [docs, me]);
+
+  const filteredVaultDocs = useMemo(() => {
+    const q = vaultSearch.trim().toLowerCase();
+    return vaultDocs.filter((d) => {
+      if (vaultFilterCat !== "ทั้งหมด" && d.category !== vaultFilterCat) return false;
+      if (!q) return true;
+      return (
+        (d.title || "").toLowerCase().includes(q) ||
+        (d.original_filename || "").toLowerCase().includes(q) ||
+        (d.notes || "").toLowerCase().includes(q) ||
+        (d.category || "").toLowerCase().includes(q)
+      );
+    });
+  }, [vaultDocs, vaultFilterCat, vaultSearch]);
+
+  async function handleVaultUpload(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setVaultUploading(true);
+    try {
+      const fd = new FormData();
+      Array.from(files).forEach((f) => fd.append("files", f));
+      fd.append("title", vaultTitle.trim());
+      fd.append("category", vaultCategory);
+      fd.append("notes", vaultNotes.trim());
+      const res = await api.uploadProfileDocuments(fd);
+      setVaultDocs((prev) => [...(res.documents || []), ...prev]);
+      setVaultTitle("");
+      setVaultNotes("");
+      toastSuccess(`บันทึกเอกสารเข้าโปรไฟล์สำเร็จ (${res.documents?.length || 0} ไฟล์)`);
+    } catch (err) {
+      toastError("บันทึกเอกสารไม่สำเร็จ", err instanceof Error ? err.message : "กรุณาลองใหม่อีกครั้ง");
+    } finally {
+      setVaultUploading(false);
+    }
+  }
+
+  async function handleVaultPreview(doc: UserVaultDocumentRecord) {
+    const kind = isPreviewableVaultFile(doc.original_filename);
+    if (!kind) return;
+    try {
+      const blob = await api.fetchProfileDocumentBlob(doc.id, false);
+      const url = URL.createObjectURL(blob);
+      setVaultPreview({ doc, kind, url });
+    } catch (err) {
+      toastError("ไม่สามารถเปิดดูตัวอย่างได้", err instanceof Error ? err.message : "");
+    }
+  }
+
+  async function handleVaultDownload(doc: UserVaultDocumentRecord) {
+    try {
+      const blob = await api.fetchProfileDocumentBlob(doc.id, true);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = doc.original_filename || doc.title;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      toastError("ดาวน์โหลดไม่สำเร็จ", err instanceof Error ? err.message : "");
+    }
+  }
+
+  async function handleVaultDelete(doc: UserVaultDocumentRecord) {
+    try {
+      await api.deleteProfileDocument(doc.id);
+      setVaultDocs((prev) => prev.filter((x) => x.id !== doc.id));
+      toastSuccess("ลบเอกสารออกจากคลังส่วนตัวแล้ว", doc.title);
+    } catch (err) {
+      toastError("ลบเอกสารไม่สำเร็จ", err instanceof Error ? err.message : "");
+    }
+  }
 
   const counts = useMemo(() => {
     const draft = myDocs.filter((d) => d.status === "draft" || d.status === "rejected").length;
@@ -214,8 +337,9 @@ export default function UserDocumentHubPage() {
 
       {/* Main Content Split: My Documents (8 cols) + Quick Actions & My Courses (4 cols) */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        {/* Left: My Document Repository */}
-        <section className="ledger-panel overflow-hidden xl:col-span-8">
+        {/* Left: My Document Repository + Personal Document Vault */}
+        <div className="space-y-4 xl:col-span-8">
+          <section className="ledger-panel overflow-hidden">
           <div className="ledger-panel-header flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <FileCheck2 className="h-4 w-4 text-[#1D4ED8]" />
@@ -333,6 +457,162 @@ export default function UserDocumentHubPage() {
           )}
         </section>
 
+          {/* Personal Document Vault (บันทึกเอกสารส่วนตัว) */}
+          <section className="ledger-panel overflow-hidden">
+            <div className="ledger-panel-header flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FolderArchive className="h-4 w-4 text-[#1D4ED8]" />
+                <h3 className="text-sm font-bold text-[#0F172A]">
+                  คลังเอกสารส่วนตัว — บันทึกเก็บไว้ในโปรไฟล์ ({filteredVaultDocs.length} ไฟล์)
+                </h3>
+              </div>
+              <span className="text-[11px] text-[#64748B]">รองรับ PDF, Word, Excel, รูปภาพ (ไม่เกิน 20 MB/ไฟล์)</span>
+            </div>
+
+            {/* Upload Box */}
+            <div className="space-y-2.5 border-b border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input
+                  type="text"
+                  value={vaultTitle}
+                  onChange={(e) => setVaultTitle(e.target.value)}
+                  placeholder="ชื่อเอกสาร (เว้นว่างเพื่อใช้ชื่อไฟล์)"
+                  className="ledger-input bg-white py-1.5 text-xs"
+                />
+                <select
+                  value={vaultCategory}
+                  onChange={(e) => setVaultCategory(e.target.value)}
+                  className="ledger-input bg-white py-1.5 text-xs"
+                >
+                  {VAULT_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      หมวด: {c}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={vaultNotes}
+                  onChange={(e) => setVaultNotes(e.target.value)}
+                  placeholder="หมายเหตุ / ปีการศึกษา (ถ้ามี)"
+                  className="ledger-input bg-white py-1.5 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1E40AF]">
+                  {vaultUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                  <span>{vaultUploading ? "กำลังบันทึกไฟล์..." : "เลือกไฟล์เพื่อบันทึกเข้าโปรไฟล์ (เลือกได้หลายไฟล์)"}</span>
+                  <input
+                    type="file"
+                    multiple
+                    disabled={vaultUploading}
+                    accept=".pdf,.docx,.doc,.xlsx,.xls,.jpg,.jpeg,.png,.webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const fl = e.target.files;
+                      handleVaultUpload(fl);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]" />
+                  <input
+                    type="text"
+                    value={vaultSearch}
+                    onChange={(e) => setVaultSearch(e.target.value)}
+                    placeholder="ค้นหาในคลังส่วนตัว..."
+                    className="ledger-input bg-white py-1.5 !pl-8 text-xs"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {["ทั้งหมด", ...VAULT_CATEGORIES].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setVaultFilterCat(cat)}
+                    className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+                      vaultFilterCat === cat
+                        ? "border-[#1D4ED8] bg-[#EFF6FF] text-[#1D4ED8]"
+                        : "border-[#CBD5E1] bg-white text-[#475569] hover:bg-slate-50"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Vault File List */}
+            {filteredVaultDocs.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-1.5 p-8 text-center text-xs text-[#64748B]">
+                <FolderArchive className="h-7 w-7 text-slate-300" />
+                <p className="font-semibold text-[#334155]">ยังไม่มีเอกสารที่บันทึกไว้ในคลังส่วนตัว</p>
+                <p>กดปุ่ม &ldquo;เลือกไฟล์เพื่อบันทึกเข้าโปรไฟล์&rdquo; ด้านบนเพื่อเก็บไฟล์สำคัญของคุณ</p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E2E8F0]">
+                {filteredVaultDocs.map((vdoc) => {
+                  const previewKind = isPreviewableVaultFile(vdoc.original_filename);
+                  return (
+                    <div key={vdoc.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs hover:bg-slate-50/70">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
+                            {vdoc.category}
+                          </span>
+                          <span className="tabular-nums-th text-[11px] text-[#64748B]">{formatFileSize(vdoc.file_size)}</span>
+                        </div>
+                        <div className="truncate font-semibold text-[#0F172A]">{vdoc.title}</div>
+                        <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-[#64748B]">
+                          <span className="truncate">{vdoc.original_filename}</span>
+                          {vdoc.notes && (
+                            <>
+                              <span>•</span>
+                              <span className="text-[#334155]">{vdoc.notes}</span>
+                            </>
+                          )}
+                          <span>•</span>
+                          <span>{vdoc.created_at ? new Date(vdoc.created_at).toLocaleDateString("th-TH") : "-"}</span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {previewKind && (
+                          <button
+                            type="button"
+                            onClick={() => handleVaultPreview(vdoc)}
+                            className="inline-flex items-center gap-1 rounded border border-blue-200 bg-[#EFF6FF] px-2 py-1 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#DBEAFE]"
+                          >
+                            <Eye className="h-3 w-3" />
+                            <span>ดูตัวอย่าง</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleVaultDownload(vdoc)}
+                          className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-semibold text-[#0F172A] hover:bg-slate-50"
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>ดาวน์โหลด</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleVaultDelete(vdoc)}
+                          className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50"
+                          title="ลบเอกสาร"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
         {/* Right: Quick Shortcuts + Courses + Profile Settings Link */}
         <div className="space-y-4 xl:col-span-4">
           <div className="ledger-panel overflow-hidden">
@@ -419,6 +699,37 @@ export default function UserDocumentHubPage() {
           </div>
         </div>
       </div>
+
+      {/* Vault File Preview Modal */}
+      {vaultPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3">
+              <div className="min-w-0">
+                <h4 className="truncate text-sm font-bold text-[#0F172A]">{vaultPreview.doc.title}</h4>
+                <p className="truncate text-xs text-[#64748B]">{vaultPreview.doc.original_filename}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  URL.revokeObjectURL(vaultPreview.url);
+                  setVaultPreview(null);
+                }}
+                className="rounded-md p-1.5 text-[#475569] hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto bg-slate-100 p-3">
+              {vaultPreview.kind === "pdf" ? (
+                <iframe src={vaultPreview.url} className="h-[72vh] w-full rounded border border-slate-200 bg-white" title={vaultPreview.doc.title} />
+              ) : (
+                <img src={vaultPreview.url} alt={vaultPreview.doc.title} className="mx-auto max-h-[72vh] rounded border border-slate-200 bg-white object-contain" />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

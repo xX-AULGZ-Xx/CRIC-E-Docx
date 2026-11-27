@@ -61,6 +61,19 @@ export interface OrderCommittee {
   members: OrderCommitteeMember[];
 }
 
+export interface UserVaultDocumentRecord {
+  id: string;
+  owner_email: string;
+  title: string;
+  category: string;
+  notes: string;
+  original_filename: string;
+  storage_filename: string;
+  content_type: string;
+  file_size: number;
+  created_at: string;
+}
+
 export interface TemplateFieldSchema {
   key: string;
   label: string;
@@ -1131,6 +1144,31 @@ export const api = {
       body: fd,
     });
   },
+  listProfileDocuments: (category = "", q = "") => {
+    const qs = new URLSearchParams();
+    if (category) qs.set("category", category);
+    if (q) qs.set("q", q);
+    const s = qs.toString();
+    return apiFetch<{ documents: UserVaultDocumentRecord[] }>(`/v1/profile/documents${s ? `?${s}` : ""}`);
+  },
+  uploadProfileDocuments: (formData: FormData) =>
+    apiFetch<{ documents: UserVaultDocumentRecord[] }>("/v1/profile/documents", {
+      method: "POST",
+      body: formData,
+    }),
+  fetchProfileDocumentBlob: async (docId: string, download = false): Promise<Blob> => {
+    const devUser = typeof window !== "undefined" ? localStorage.getItem("cric_dev_user") : null;
+    const headers: Record<string, string> = {};
+    if (devUser) headers["X-User-Email"] = devUser;
+    const res = await fetch(`${API_BASE}/v1/profile/documents/${encodeURIComponent(docId)}/file${download ? "?download=1" : ""}`, {
+      headers,
+      credentials: "include",
+    });
+    if (!res.ok) throw new Error("ไม่สามารถเปิดไฟล์เอกสารได้");
+    return res.blob();
+  },
+  deleteProfileDocument: (docId: string) =>
+    apiFetch<{ ok: boolean }>(`/v1/profile/documents/${encodeURIComponent(docId)}`, { method: "DELETE" }),
   submitBundle: (docId: string, reviewerEmail: string | null, approverEmail: string) =>
     apiFetch<{ document: DocumentRecord }>(`/v1/bundles/${docId}/submit`, {
       method: "POST",
