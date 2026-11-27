@@ -473,59 +473,76 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
     week_end_str = to_thai_digits(str(max(week_nos) if week_nos else 1))
 
     # --- PAGE 1: งบหน้ารายละเอียดการเบิกจ่ายเงินค่าสอนพิเศษภาคนอกเวลา ปวช./ปวส. ---
-    _add_p(doc, "งบหน้ารายละเอียดการเบิกจ่ายเงินค่าสอนพิเศษภาคนอกเวลา ปวช./ปวส.", size_pt=17.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=6)
-    _add_kv_line(doc, "ส่วนราชการ", org_name)
-    _add_kv_line(doc, "ที่", to_thai_digits(f"{doc_no}                    วันที่  {doc_date}"))
-    _add_kv_line(doc, "เรื่อง", "ขอเบิกค่าสอนพิเศษ")
-    _add_kv_line(doc, "เรียน", dir_title)
+    _add_p(doc, "งบหน้ารายละเอียดการเบิกจ่ายเงินค่าสอนพิเศษภาคนอกเวลา ปวช./ปวส.", size_pt=18.0, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=6)
+    _add_p(doc, f"ส่วนราชการ      {org_name}", size_pt=16.0, before_pt=1, after_pt=1)
+    _add_p(doc, to_thai_digits(f"ที่  {doc_no}                    วันที่  {doc_date}"), size_pt=16.0, before_pt=1, after_pt=1)
+    _add_p(doc, "เรื่อง  ขอเบิกค่าสอนพิเศษ", size_pt=16.0, bold=True, before_pt=1, after_pt=1)
+    _add_p(doc, f"เรียน  {dir_title}", size_pt=16.0, before_pt=1, after_pt=4)
 
     _add_p(
         doc,
         to_thai_digits(f"ด้วยข้าพเจ้า  {requester}   ตำแหน่ง  {requester_title}"),
-        size_pt=15.5,
+        size_pt=16.0,
         indent_cm=1.5,
-        before_pt=6,
+        before_pt=4,
     )
     _add_p(
         doc,
         f"มีความประสงค์จะขอเบิกค่าสอนพิเศษ   สัปดาห์ที่  {week_start_str}   ถึงสัปดาห์ที่  {week_end_str}   ดังรายละเอียดต่อไปนี้",
-        size_pt=15.5,
+        size_pt=16.0,
     )
-    _add_p(doc, to_thai_digits(f"- จำนวนคาบสอนรวมทั้งหมด   {total_periods_all:g}   คาบ"), size_pt=15.5, indent_cm=1.2)
-    _add_p(doc, to_thai_digits(f"- จำนวนคาบสอนพิเศษ   {total_overload_periods:g}   คาบ"), size_pt=15.5, indent_cm=1.2)
-    _add_p(doc, to_thai_digits(f"- จำนวนเงินค่าสอนพิเศษ   {total_amount_all:,.0f}   บาท"), size_pt=15.5, indent_cm=1.2)
-    _add_p(doc, f"จำนวนเงิน ตัวอักษร ({baht_text(total_amount_all)})", size_pt=15.5, bold=True, indent_cm=1.5, after_pt=6)
-    _add_p(doc, "จึงเรียนมาเพื่อโปรดทราบและพิจารณาดำเนินการต่อไป", size_pt=15.5, indent_cm=1.5, after_pt=10)
+    _add_p(doc, to_thai_digits(f"- จำนวนคาบสอนรวมทั้งหมด   {total_periods_all:g}   คาบ"), size_pt=16.0, indent_cm=1.5)
+    _add_p(doc, to_thai_digits(f"- จำนวนคาบสอนพิเศษ   {total_overload_periods:g}   คาบ"), size_pt=16.0, indent_cm=1.5)
+    _add_p(doc, to_thai_digits(f"- จำนวนเงินค่าสอนพิเศษ   {total_amount_all:,.0f}   บาท"), size_pt=16.0, indent_cm=1.5)
+    _add_p(doc, f"จำนวนเงิน ตัวอักษร ({baht_text(total_amount_all)})", size_pt=16.0, indent_cm=1.8, after_pt=4)
+    _add_p(doc, "จึงเรียนมาเพื่อโปรดทราบและพิจารณาดำเนินการต่อไป", size_pt=16.0, indent_cm=1.5, after_pt=10)
 
-    def _add_right_sig(lines: list[tuple[str, bool]]) -> None:
-        for txt, b in lines:
-            p = _add_p(doc, txt, size_pt=15.0, bold=b, align=WD_ALIGN_PARAGRAPH.RIGHT, before_pt=1, after_pt=1)
-            p.paragraph_format.right_indent = Cm(0.5)
+    def _add_right_col_block(lines: list[tuple[str, bool, WD_ALIGN_PARAGRAPH]]) -> None:
+        stbl = doc.add_table(rows=1, cols=2)
+        stbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        tbl_pr = stbl._tbl.tblPr
+        if tbl_pr is not None:
+            tbl_pr.append(
+                parse_xml(
+                    f'<w:tblBorders {nsdecls("w")}>'
+                    f'<w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/>'
+                    f'<w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/>'
+                    f"</w:tblBorders>"
+                )
+            )
+        stbl.rows[0].cells[0].width = Cm(7.0)
+        rc = stbl.rows[0].cells[1]
+        rc.width = Cm(11.6)
+        for idx, (txt, b, al) in enumerate(lines):
+            p = rc.paragraphs[0] if idx == 0 else rc.add_paragraph()
+            p.alignment = al
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
+            _apply_font(p.add_run(txt), size_pt=15.0, bold=b)
 
-    _add_right_sig([
-        ("ลงชื่อ....................................................ครูผู้สอน", False),
-        (f"({requester})", False),
-        (f"ตำแหน่ง  {requester_title}", False),
+    _add_right_col_block([
+        ("ลงชื่อ....................................................ครูผู้สอน", False, WD_ALIGN_PARAGRAPH.CENTER),
+        (f"({requester})", False, WD_ALIGN_PARAGRAPH.CENTER),
+        (f"ตำแหน่ง  {requester_title}", False, WD_ALIGN_PARAGRAPH.CENTER),
     ])
-    _add_p(doc, "", before_pt=4, after_pt=2)
-    _add_right_sig([
-        ("ความเห็นรองฯ ฝ่ายวิชาการ  -  ได้ตรวจสอบถูกต้องแล้ว", True),
-        ("เห็นสมควรอนุมัติตามเสนอ", False),
-        ("ลงชื่อ....................................................", False),
-        (f"({deputy_academic})", False),
+    _add_p(doc, "", before_pt=2, after_pt=0)
+    _add_right_col_block([
+        ("ความเห็นรองฯ ฝ่ายวิชาการ  -  ได้ตรวจสอบถูกต้องแล้ว", False, WD_ALIGN_PARAGRAPH.LEFT),
+        ("เห็นสมควรอนุมัติตามเสนอ", True, WD_ALIGN_PARAGRAPH.CENTER),
+        ("ลงชื่อ....................................................", False, WD_ALIGN_PARAGRAPH.CENTER),
+        (f"({deputy_academic})", False, WD_ALIGN_PARAGRAPH.CENTER),
     ])
-    _add_p(doc, "", before_pt=4, after_pt=2)
-    _add_right_sig([
-        ("ความเห็นรองฯ ฝ่ายบริหารทรัพยากร  -  ได้ตรวจสอบถูกต้องแล้ว", True),
-        ("เห็นสมควรอนุมัติตามเสนอ", False),
-        ("ลงชื่อ....................................................", False),
-        (f"({deputy_resource})", False),
+    _add_p(doc, "", before_pt=2, after_pt=0)
+    _add_right_col_block([
+        ("ความเห็นรองฯ ฝ่ายบริหารทรัพยากร  -  ได้ตรวจสอบถูกต้องแล้ว", False, WD_ALIGN_PARAGRAPH.LEFT),
+        ("เห็นสมควรอนุมัติตามเสนอ", True, WD_ALIGN_PARAGRAPH.CENTER),
+        ("ลงชื่อ....................................................", False, WD_ALIGN_PARAGRAPH.CENTER),
+        (f"({deputy_resource})", False, WD_ALIGN_PARAGRAPH.CENTER),
     ])
-    _add_p(doc, "", before_pt=6, after_pt=2)
-    _add_p(doc, "อนุมัติ", size_pt=15.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=4, after_pt=6)
-    _add_p(doc, "ลงชื่อ....................................................", size_pt=15.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=2, after_pt=1)
-    _add_p(doc, f"({director_override})", size_pt=15.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=1, after_pt=1)
-    _add_p(doc, dir_title, size_pt=15.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=1, after_pt=1)
+    _add_p(doc, "อนุมัติ", size_pt=17.0, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=6, after_pt=4)
+    _add_p(doc, "ลงชื่อ....................................................", size_pt=15.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=1, after_pt=0.5)
+    _add_p(doc, f"({director_override})", size_pt=15.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0.5, after_pt=0.5)
+    _add_p(doc, dir_title, size_pt=15.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0.5, after_pt=0)
 
     # --- PAGE 2+: แบบใบเบิกเงินค่าสอนพิเศษวิทยาลัยการอาชีพเชียงราย (1 หน้าต่อ 1 สัปดาห์) ---
     for w in weeks:
@@ -537,14 +554,15 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
         cont_mark = "/" if teacher_type != "permanent" else " "
 
         _add_p(doc, f"แบบใบเบิกเงินค่าสอนพิเศษ{org_name}", size_pt=15.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=1)
-        _add_p(doc, f"แผนกวิชา  {department}     เงินค่าสอนพิเศษ  ( {perm_mark} ) ครูประจำ   ( {cont_mark} ) ครูอัตราจ้าง", size_pt=13.5, before_pt=0, after_pt=0.5)
+        _add_p(doc, f"แผนกวิชา  {department}", size_pt=13.5, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=0.5)
+        _add_p(doc, f"เงินค่าสอนพิเศษ   ( {perm_mark} ) ครูประจำ     ( {cont_mark} ) ครูอัตราจ้าง", size_pt=13.5, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=1)
         _add_p(doc, to_thai_digits(f"ข้าพเจ้า  {requester}   ตำแหน่ง  {requester_title}   หน้าที่พิเศษ  {special_duty}"), size_pt=13.5, before_pt=0, after_pt=0.5)
         _add_p(doc, to_thai_digits(f"ขอเบิกเงินค่าสอนนอกเวลา ระดับชั้น  {level_label}   ต้องสอนในเวลาราชการไม่น้อยกว่า  {base_hours:g}  คาบ/สัปดาห์"), size_pt=13.5, before_pt=0, after_pt=0.5)
         _add_p(doc, f"สัปดาห์ที่  {w_no}   {w_range}", size_pt=13.5, before_pt=0, after_pt=1.5)
         _add_p(doc, "ข้อมูลการสอน", size_pt=13.5, bold=True, before_pt=1, after_pt=1)
 
         # 9-column table matching Excel layout (total width = 18.6 cm)
-        col_w = [1.4, 1.8, 1.4, 2.0, 5.2, 2.2, 1.0, 1.0, 2.6]
+        col_w = [1.4, 2.15, 1.5, 2.0, 5.3, 2.2, 0.95, 0.95, 2.15]
         entries = w.get("entries") or []
         row_count = max(len(entries), 1)
         tbl = doc.add_table(rows=2 + row_count + 1, cols=9)
@@ -620,15 +638,31 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
         _apply_font(tot_p_val.add_run(to_thai_digits(f"{w_sum_periods:g}")), size_pt=12.0, bold=True)
 
         _style_grid(tbl, col_w)
-        # Compact cell padding & fixed layout so table fits cleanly on 1 page
+        # Compact cell padding, explicit tblGrid & tcW, and fixed layout so LibreOffice respects exact column widths
         tbl_pr = tbl._tbl.tblPr
         if tbl_pr is not None:
             for old in tbl_pr.findall(qn("w:tblLayout")):
                 tbl_pr.remove(old)
             tbl_pr.append(parse_xml(f'<w:tblLayout {nsdecls("w")} w:type="fixed"/>'))
+            for old in tbl_pr.findall(qn("w:tblW")):
+                tbl_pr.remove(old)
+            total_dxa = int(round(sum(col_w) * 567))
+            tbl_pr.append(parse_xml(f'<w:tblW {nsdecls("w")} w:w="{total_dxa}" w:type="dxa"/>'))
+        tbl_grid = tbl._tbl.find(qn("w:tblGrid"))
+        if tbl_grid is not None:
+            for old_gc in list(tbl_grid):
+                tbl_grid.remove(old_gc)
+            for w_cm in col_w:
+                gc = OxmlElement("w:gridCol")
+                gc.set(qn("w:w"), str(int(round(w_cm * 567))))
+                tbl_grid.append(gc)
         for r_idx, row in enumerate(tbl.rows):
-            for cell in row.cells:
+            for c_idx, cell in enumerate(row.cells):
                 tc_pr = cell._tc.get_or_add_tcPr()
+                if r_idx >= 2 and c_idx < len(col_w) and not (r_idx == len(tbl.rows) - 1 and c_idx in (6, 7)):
+                    for old_w in tc_pr.findall(qn("w:tcW")):
+                        tc_pr.remove(old_w)
+                    tc_pr.append(parse_xml(f'<w:tcW {nsdecls("w")} w:w="{int(round(col_w[c_idx] * 567))}" w:type="dxa"/>'))
                 for old in tc_pr.findall(qn("w:tcMar")):
                     tc_pr.remove(old)
                 tc_pr.append(
