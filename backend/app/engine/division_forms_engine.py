@@ -389,10 +389,10 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
     """Build 2-part overload teaching withdrawal document matching แบบใบเบิกเงินนอกเวลา1.2569.xlsx."""
     doc = _new_a4_doc()
     sec = doc.sections[0]
-    sec.top_margin = Cm(1.3)
-    sec.bottom_margin = Cm(1.2)
-    sec.left_margin = Cm(1.6)
-    sec.right_margin = Cm(1.4)
+    sec.top_margin = Cm(1.0)
+    sec.bottom_margin = Cm(1.0)
+    sec.left_margin = Cm(1.2)
+    sec.right_margin = Cm(1.2)
 
     org_name = org_profile.get("organization_name") or "วิทยาลัยการอาชีพเชียงราย"
     dir_name = (org_profile.get("director") or {}).get("name") or "................................................"
@@ -536,16 +536,15 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
         perm_mark = "/" if teacher_type == "permanent" else " "
         cont_mark = "/" if teacher_type != "permanent" else " "
 
-        _add_p(doc, f"แบบใบเบิกเงินค่าสอนพิเศษ{org_name}", size_pt=16.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=2)
-        _add_p(doc, f"แผนกวิชา  {department}", size_pt=14.5, before_pt=1, after_pt=1)
-        _add_p(doc, f"เงินค่าสอนพิเศษ   ( {perm_mark} ) ครูประจำ     ( {cont_mark} ) ครูอัตราจ้าง", size_pt=14.5, before_pt=1, after_pt=1)
-        _add_p(doc, to_thai_digits(f"ข้าพเจ้า  {requester}   ตำแหน่ง  {requester_title}   หน้าที่พิเศษ  {special_duty}"), size_pt=14.5, before_pt=1, after_pt=1)
-        _add_p(doc, to_thai_digits(f"ขอเบิกเงินค่าสอนนอกเวลา ระดับชั้น  {level_label}   ต้องสอนในเวลาราชการไม่น้อยกว่า  {base_hours:g}  คาบ/สัปดาห์"), size_pt=14.5, before_pt=1, after_pt=1)
-        _add_p(doc, f"สัปดาห์ที่  {w_no}   {w_range}", size_pt=14.5, before_pt=1, after_pt=3)
-        _add_p(doc, "ข้อมูลการสอน", size_pt=14.5, bold=True, before_pt=2, after_pt=2)
+        _add_p(doc, f"แบบใบเบิกเงินค่าสอนพิเศษ{org_name}", size_pt=15.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=1)
+        _add_p(doc, f"แผนกวิชา  {department}     เงินค่าสอนพิเศษ  ( {perm_mark} ) ครูประจำ   ( {cont_mark} ) ครูอัตราจ้าง", size_pt=13.5, before_pt=0, after_pt=0.5)
+        _add_p(doc, to_thai_digits(f"ข้าพเจ้า  {requester}   ตำแหน่ง  {requester_title}   หน้าที่พิเศษ  {special_duty}"), size_pt=13.5, before_pt=0, after_pt=0.5)
+        _add_p(doc, to_thai_digits(f"ขอเบิกเงินค่าสอนนอกเวลา ระดับชั้น  {level_label}   ต้องสอนในเวลาราชการไม่น้อยกว่า  {base_hours:g}  คาบ/สัปดาห์"), size_pt=13.5, before_pt=0, after_pt=0.5)
+        _add_p(doc, f"สัปดาห์ที่  {w_no}   {w_range}", size_pt=13.5, before_pt=0, after_pt=1.5)
+        _add_p(doc, "ข้อมูลการสอน", size_pt=13.5, bold=True, before_pt=1, after_pt=1)
 
-        # 9-column table matching Excel layout
-        col_w = [1.5, 1.9, 1.5, 2.0, 4.3, 2.2, 1.1, 1.1, 2.4]
+        # 9-column table matching Excel layout (total width = 18.6 cm)
+        col_w = [1.4, 1.8, 1.4, 2.0, 5.2, 2.2, 1.0, 1.0, 2.6]
         entries = w.get("entries") or []
         row_count = max(len(entries), 1)
         tbl = doc.add_table(rows=2 + row_count + 1, cols=9)
@@ -554,8 +553,10 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
             cell = tbl.rows[0].cells[c_idx]
             p = cell.paragraphs[0]
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
             if txt:
-                _apply_font(p.add_run(txt), size_pt=13.0, bold=True)
+                _apply_font(p.add_run(txt), size_pt=12.0, bold=True)
             cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
 
         # Sub-headers for คาบ -> ปวช / ปวส
@@ -563,7 +564,9 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
             cell = tbl.rows[1].cells[c_idx]
             p = cell.paragraphs[0]
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            _apply_font(p.add_run(sub_txt), size_pt=12.5, bold=True)
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
+            _apply_font(p.add_run(sub_txt), size_pt=11.5, bold=True)
             cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
 
         # Merge headers
@@ -597,22 +600,49 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
                 cell = row.cells[c_idx]
                 p = cell.paragraphs[0]
                 p.alignment = align
-                p.paragraph_format.space_before = Pt(0.5)
-                p.paragraph_format.space_after = Pt(0.5)
-                _apply_font(p.add_run(txt), size_pt=12.5)
+                p.paragraph_format.space_before = Pt(0)
+                p.paragraph_format.space_after = Pt(0)
+                _apply_font(p.add_run(txt), size_pt=11.5)
                 cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
 
         # Total row
         tot_row = tbl.rows[2 + row_count]
         tot_p_lbl = tot_row.cells[4].paragraphs[0]
         tot_p_lbl.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        _apply_font(tot_p_lbl.add_run("รวม"), size_pt=13.0, bold=True)
+        tot_p_lbl.paragraph_format.space_before = Pt(0)
+        tot_p_lbl.paragraph_format.space_after = Pt(0)
+        _apply_font(tot_p_lbl.add_run("รวม"), size_pt=12.0, bold=True)
         tot_row.cells[6].merge(tot_row.cells[7])
         tot_p_val = tot_row.cells[6].paragraphs[0]
         tot_p_val.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        _apply_font(tot_p_val.add_run(to_thai_digits(f"{w_sum_periods:g}")), size_pt=13.0, bold=True)
+        tot_p_val.paragraph_format.space_before = Pt(0)
+        tot_p_val.paragraph_format.space_after = Pt(0)
+        _apply_font(tot_p_val.add_run(to_thai_digits(f"{w_sum_periods:g}")), size_pt=12.0, bold=True)
 
         _style_grid(tbl, col_w)
+        # Compact cell padding & fixed layout so table fits cleanly on 1 page
+        tbl_pr = tbl._tbl.tblPr
+        if tbl_pr is not None:
+            for old in tbl_pr.findall(qn("w:tblLayout")):
+                tbl_pr.remove(old)
+            tbl_pr.append(parse_xml(f'<w:tblLayout {nsdecls("w")} w:type="fixed"/>'))
+        for r_idx, row in enumerate(tbl.rows):
+            for cell in row.cells:
+                tc_pr = cell._tc.get_or_add_tcPr()
+                for old in tc_pr.findall(qn("w:tcMar")):
+                    tc_pr.remove(old)
+                tc_pr.append(
+                    parse_xml(
+                        f'<w:tcMar {nsdecls("w")}>'
+                        f'<w:top w:w="25" w:type="dxa"/><w:left w:w="50" w:type="dxa"/>'
+                        f'<w:bottom w:w="25" w:type="dxa"/><w:right w:w="50" w:type="dxa"/>'
+                        f"</w:tcMar>"
+                    )
+                )
+                if r_idx == 1:
+                    for old in tc_pr.findall(qn("w:shd")):
+                        tc_pr.remove(old)
+                    tc_pr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="F1F5F9"/>'))
 
         # Summary block
         w_claim_hours = float(w.get("claim_hours") if w.get("claim_hours") is not None else max(0.0, w_sum_periods - base_hours))
@@ -624,34 +654,34 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
         w_sub_for = str(w.get("sub_for") or "")
         w_total_amt = round(w_claim_amt + w_sub_amt, 2)
 
-        _add_p(doc, "สรุป", size_pt=14.0, bold=True, before_pt=4, after_pt=1)
+        _add_p(doc, "สรุป", size_pt=13.0, bold=True, before_pt=2, after_pt=0.5)
         _add_p(
             doc,
             to_thai_digits(f"จำนวนที่ขอเบิก  {w_claim_hours:g}  ชั่วโมง   อัตราชั่วโมงละ  {w_rate:,.0f}  บาท   เป็นเงิน  {w_claim_amt:,.0f}  บาท"),
-            size_pt=13.5,
-            indent_cm=0.8,
-            before_pt=1,
-            after_pt=1,
+            size_pt=12.5,
+            indent_cm=0.6,
+            before_pt=0,
+            after_pt=0.5,
         )
         if w_sub_hours > 0:
             _add_p(
                 doc,
                 to_thai_digits(f"จำนวนที่ขอเบิก  {w_sub_hours:g}  ชั่วโมง   อัตราชั่วโมงละ  {w_sub_rate:,.0f}  บาท   เป็นเงิน  {w_sub_amt:,.0f}  บาท  (สอนแทน {w_sub_for})"),
-                size_pt=13.5,
-                indent_cm=0.8,
-                before_pt=1,
-                after_pt=1,
+                size_pt=12.5,
+                indent_cm=0.6,
+                before_pt=0,
+                after_pt=0.5,
             )
         _add_p(
             doc,
             to_thai_digits(f"รวมเป็นเงิน  {w_total_amt:,.0f}  บาท"),
-            size_pt=14.0,
+            size_pt=13.0,
             bold=True,
             align=WD_ALIGN_PARAGRAPH.RIGHT,
-            before_pt=2,
-            after_pt=4,
+            before_pt=1,
+            after_pt=1.5,
         )
-        _add_p(doc, "ข้าพเจ้าขอรับรองว่าข้อมูลดังกล่าวเป็นจริงทุกประการ", size_pt=13.5, indent_cm=0.8, before_pt=1, after_pt=3)
+        _add_p(doc, "ข้าพเจ้าขอรับรองว่าข้อมูลดังกล่าวเป็นจริงทุกประการ", size_pt=12.5, indent_cm=0.6, before_pt=0, after_pt=1.5)
 
         def _borderless_sig_row(items: list[tuple[str, str, str, str]], col_cm: float) -> None:
             stbl = doc.add_table(rows=1, cols=len(items))
@@ -671,41 +701,41 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
                 c.width = Cm(col_cm)
                 p0 = c.paragraphs[0]
                 p0.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p0.paragraph_format.space_before = Pt(1)
-                p0.paragraph_format.space_after = Pt(1)
+                p0.paragraph_format.space_before = Pt(0)
+                p0.paragraph_format.space_after = Pt(0)
                 if top_note:
-                    _apply_font(p0.add_run(top_note), size_pt=12.5, bold=True)
+                    _apply_font(p0.add_run(top_note), size_pt=11.5, bold=True)
                     p_sig = c.add_paragraph()
                     p_sig.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    p_sig.paragraph_format.space_before = Pt(1)
-                    p_sig.paragraph_format.space_after = Pt(1)
+                    p_sig.paragraph_format.space_before = Pt(0)
+                    p_sig.paragraph_format.space_after = Pt(0)
                 else:
                     p_sig = p0
-                _apply_font(p_sig.add_run(f"ลงชื่อ........................{role_lbl}"), size_pt=12.5)
+                _apply_font(p_sig.add_run(f"ลงชื่อ........................{role_lbl}"), size_pt=11.5)
                 p_nm = c.add_paragraph()
                 p_nm.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_nm.paragraph_format.space_before = Pt(1)
-                p_nm.paragraph_format.space_after = Pt(1)
-                _apply_font(p_nm.add_run(f"({nm})"), size_pt=12.5)
+                p_nm.paragraph_format.space_before = Pt(0)
+                p_nm.paragraph_format.space_after = Pt(0)
+                _apply_font(p_nm.add_run(f"({nm})"), size_pt=11.5)
                 p_dt = c.add_paragraph()
                 p_dt.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_dt.paragraph_format.space_before = Pt(1)
-                p_dt.paragraph_format.space_after = Pt(3)
-                _apply_font(p_dt.add_run(dt_txt), size_pt=12.0)
+                p_dt.paragraph_format.space_before = Pt(0)
+                p_dt.paragraph_format.space_after = Pt(1.5)
+                _apply_font(p_dt.add_run(dt_txt), size_pt=11.0)
 
         _borderless_sig_row(
             [
                 ("", "ครูผู้สอน", requester, w_sign_date),
                 ("", "ผู้รับเงิน", requester, w_sign_date),
             ],
-            9.0,
+            9.3,
         )
         _borderless_sig_row(
             [
                 ("ได้ผ่านการตรวจสอบแล้ว", "หัวหน้าแผนกวิชา", dept_head, w_sign_date),
                 ("ได้ผ่านการตรวจสอบแล้ว", "หัวหน้างานพัฒนาหลักสูตรฯ", curriculum_head, "......../......../........"),
             ],
-            9.0,
+            9.3,
         )
         _borderless_sig_row(
             [
@@ -713,7 +743,7 @@ def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str,
                 ("ได้ผ่านการตรวจสอบแล้ว", "หัวหน้างานการเงิน", finance_head, "......../......../........"),
                 ("ได้ผ่านการตรวจสอบแล้ว", "รองฯ ฝ่ายบริหารทรัพยากร", deputy_resource, "......../......../........"),
             ],
-            6.0,
+            6.2,
         )
 
     return doc
