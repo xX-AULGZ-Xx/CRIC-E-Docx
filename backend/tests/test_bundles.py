@@ -948,3 +948,94 @@ def test_division_form_overwrite_and_save_to_vault():
     v_id = v.json()["document"]["id"]
     assert client.delete(f"/v1/profile/documents/{v_id}", headers=user_h).status_code == 200
 
+
+def test_overload_teaching_weekly_and_cover_sheet():
+    user_h = {"X-User-Email": "teacher1@cric.ac.th"}
+    r = client.post(
+        "/v1/bundles/forms/render",
+        headers=user_h,
+        json={
+            "form_type": "overload_teaching",
+            "convert_pdf": False,
+            "payload": {
+                "department_name": "เทคโนโลยีธุรกิจดิจิทัล",
+                "requester_name": "นายณัฐพงศ์ มะโนวัง",
+                "requester_title": "ครูอัตราจ้าง",
+                "special_duty": "เจ้าหน้าที่งานศูนย์ดิจิทัล",
+                "teacher_type": "contract",
+                "level_label": "ปวช.",
+                "base_load_hours": 12,
+                "rate_per_hour": 200,
+                "dept_head_name": "นายอนุสรณ์ ยะถา",
+                "curriculum_head_name": "นายจักรพันธ์ พัวพันพัฒนา",
+                "deputy_academic_name": "นายยุทธพงษ์ แก้วพามา",
+                "finance_head_name": "นางสาวนริศรา ศิวรังกูล",
+                "deputy_resource_name": "นายนพเก้า ศิริธนะ",
+                "weeks": [
+                    {
+                        "week_no": 13,
+                        "date_range_text": "ระหว่างวันที่ 10 เดือน สิงหาคม พ.ศ. 2569 ถึงวันที่ 14 เดือน สิงหาคม พ.ศ. 2569",
+                        "sign_date_text": "14 / ส.ค. / 2569",
+                        "claim_hours": 3,
+                        "rate_per_hour": 200,
+                        "sub_hours": 2,
+                        "sub_rate_per_hour": 200,
+                        "sub_for": "ครูสมชาย",
+                        "entries": [
+                            {
+                                "day_name": "จันทร์",
+                                "date_text": "10/ส.ค./2569",
+                                "class_group": "ปวช.2",
+                                "course_code": "21910-2015",
+                                "course_name": "โปรแกรมมัลติมีเดีย",
+                                "time_range": "13:00 - 17:00",
+                                "level": "ปวช",
+                                "periods": 4,
+                                "is_holiday": False,
+                                "note": "",
+                            },
+                            {
+                                "day_name": "พุธ",
+                                "date_text": "12/ส.ค./2569",
+                                "class_group": "ปวช.1",
+                                "course_code": "21910-2003",
+                                "course_name": "องค์ประกอบศิลป์",
+                                "time_range": "08:10 - 12:10",
+                                "level": "ปวช",
+                                "periods": 0,
+                                "is_holiday": True,
+                                "note": "วันหยุด",
+                            },
+                            {
+                                "day_name": "พฤหัสบดี",
+                                "date_text": "13/ส.ค./2569",
+                                "class_group": "ปวส.1",
+                                "course_code": "31910-2012",
+                                "course_name": "อินเทอร์เน็ตเพื่อสรรพสิ่ง",
+                                "time_range": "13:00 - 15:00",
+                                "level": "ปวส",
+                                "periods": 11,
+                                "is_holiday": False,
+                                "note": "",
+                            },
+                        ],
+                    }
+                ],
+            },
+        },
+    )
+    assert r.status_code == 200, r.text
+    import io
+    import docx as _docx
+
+    d = _docx.Document(io.BytesIO(client.get(r.json()["docx_url"]).content))
+    txt = "\n".join(p.text for p in d.paragraphs) + "\n".join(
+        c.text for t in d.tables for row in t.rows for c in row.cells
+    )
+    assert "งบหน้ารายละเอียดการเบิกจ่ายเงินค่าสอนพิเศษภาคนอกเวลา" in txt
+    assert "แบบใบเบิกเงินค่าสอนพิเศษ" in txt
+    assert "หนึ่งพันบาทถ้วน" in txt
+    assert "สอนแทน ครูสมชาย" in txt
+    assert "โปรแกรมมัลติมีเดีย" in txt
+
+

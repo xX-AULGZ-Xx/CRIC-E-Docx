@@ -385,6 +385,340 @@ def _build_repair_request_doc(payload: dict[str, Any], org_profile: dict[str, An
     return doc
 
 
+def _build_overload_teaching_doc(payload: dict[str, Any], org_profile: dict[str, Any]) -> docx.Document:
+    """Build 2-part overload teaching withdrawal document matching แบบใบเบิกเงินนอกเวลา1.2569.xlsx."""
+    doc = _new_a4_doc()
+    sec = doc.sections[0]
+    sec.top_margin = Cm(1.3)
+    sec.bottom_margin = Cm(1.2)
+    sec.left_margin = Cm(1.6)
+    sec.right_margin = Cm(1.4)
+
+    org_name = org_profile.get("organization_name") or "วิทยาลัยการอาชีพเชียงราย"
+    dir_name = (org_profile.get("director") or {}).get("name") or "................................................"
+    dir_title = (org_profile.get("director") or {}).get("title") or f"ผู้อำนวยการ{org_name}"
+
+    requester = str(payload.get("requester_name") or payload.get("instructor_name") or "................................................")
+    requester_title = str(payload.get("requester_title") or "ครู")
+    department = str(payload.get("department_name") or "-")
+    special_duty = str(payload.get("special_duty") or "-")
+    teacher_type = str(payload.get("teacher_type") or "contract")  # "permanent" | "contract"
+    level_label = str(payload.get("level_label") or "ปวช.")
+    base_hours = float(payload.get("base_load_hours") or 12)
+    default_rate = float(payload.get("rate_per_hour") or 200)
+    doc_no = to_thai_digits(str(payload.get("doc_number") or "...................................."))
+    doc_date = format_thai_date(payload.get("doc_date"))
+
+    dept_head = str(payload.get("dept_head_name") or "................................................")
+    curriculum_head = str(payload.get("curriculum_head_name") or "................................................")
+    deputy_academic = str(payload.get("deputy_academic_name") or "................................................")
+    finance_head = str(payload.get("finance_head_name") or "................................................")
+    deputy_resource = str(payload.get("deputy_resource_name") or "................................................")
+    director_override = str(payload.get("director_name") or dir_name)
+
+    weeks = payload.get("weeks") or []
+    # Backward compatibility if legacy courses-only payload is sent
+    if not weeks and payload.get("courses"):
+        courses = payload.get("courses") or []
+        entries = [
+            {
+                "day_name": "-",
+                "date_text": "-",
+                "class_group": level_label,
+                "course_code": c.get("course_code") or "-",
+                "course_name": c.get("course_name") or "-",
+                "time_range": "-",
+                "level": "ปวช",
+                "periods": float(c.get("extra_hours") or 0),
+                "note": "",
+            }
+            for c in courses
+        ]
+        total_hrs = sum(float(c.get("extra_hours") or 0) for c in courses)
+        weeks = [
+            {
+                "week_no": 1,
+                "date_range_text": str(payload.get("month_label") or "-"),
+                "claim_hours": total_hrs,
+                "rate_per_hour": default_rate,
+                "entries": entries,
+            }
+        ]
+
+    # Compute totals across all weeks for cover sheet (งบหน้า ปวช./ปวส.)
+    total_periods_all = 0.0
+    total_overload_periods = 0.0
+    total_amount_all = 0.0
+    week_nos: list[int] = []
+
+    for w in weeks:
+        try:
+            week_nos.append(int(w.get("week_no") or 1))
+        except (TypeError, ValueError):
+            pass
+        entries = w.get("entries") or []
+        w_sum_periods = 0.0
+        for e in entries:
+            if not e.get("is_holiday"):
+                w_sum_periods += float(e.get("periods") or 0)
+        w_claim_hours = float(w.get("claim_hours") if w.get("claim_hours") is not None else max(0.0, w_sum_periods - base_hours))
+        w_rate = float(w.get("rate_per_hour") or default_rate)
+        w_sub_hours = float(w.get("sub_hours") or 0)
+        w_sub_rate = float(w.get("sub_rate_per_hour") or w_rate)
+        total_periods_all += w_sum_periods
+        total_overload_periods += w_claim_hours + w_sub_hours
+        total_amount_all += round(w_claim_hours * w_rate + w_sub_hours * w_sub_rate, 2)
+
+    week_start_str = to_thai_digits(str(min(week_nos) if week_nos else 1))
+    week_end_str = to_thai_digits(str(max(week_nos) if week_nos else 1))
+
+    # --- PAGE 1: งบหน้ารายละเอียดการเบิกจ่ายเงินค่าสอนพิเศษภาคนอกเวลา ปวช./ปวส. ---
+    _add_p(doc, "งบหน้ารายละเอียดการเบิกจ่ายเงินค่าสอนพิเศษภาคนอกเวลา ปวช./ปวส.", size_pt=17.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=6)
+    _add_kv_line(doc, "ส่วนราชการ", org_name)
+    _add_kv_line(doc, "ที่", to_thai_digits(f"{doc_no}                    วันที่  {doc_date}"))
+    _add_kv_line(doc, "เรื่อง", "ขอเบิกค่าสอนพิเศษ")
+    _add_kv_line(doc, "เรียน", dir_title)
+
+    _add_p(
+        doc,
+        to_thai_digits(f"ด้วยข้าพเจ้า  {requester}   ตำแหน่ง  {requester_title}"),
+        size_pt=15.5,
+        indent_cm=1.5,
+        before_pt=6,
+    )
+    _add_p(
+        doc,
+        f"มีความประสงค์จะขอเบิกค่าสอนพิเศษ   สัปดาห์ที่  {week_start_str}   ถึงสัปดาห์ที่  {week_end_str}   ดังรายละเอียดต่อไปนี้",
+        size_pt=15.5,
+    )
+    _add_p(doc, to_thai_digits(f"- จำนวนคาบสอนรวมทั้งหมด   {total_periods_all:g}   คาบ"), size_pt=15.5, indent_cm=1.2)
+    _add_p(doc, to_thai_digits(f"- จำนวนคาบสอนพิเศษ   {total_overload_periods:g}   คาบ"), size_pt=15.5, indent_cm=1.2)
+    _add_p(doc, to_thai_digits(f"- จำนวนเงินค่าสอนพิเศษ   {total_amount_all:,.0f}   บาท"), size_pt=15.5, indent_cm=1.2)
+    _add_p(doc, f"จำนวนเงิน ตัวอักษร ({baht_text(total_amount_all)})", size_pt=15.5, bold=True, indent_cm=1.5, after_pt=6)
+    _add_p(doc, "จึงเรียนมาเพื่อโปรดทราบและพิจารณาดำเนินการต่อไป", size_pt=15.5, indent_cm=1.5, after_pt=10)
+
+    def _add_right_sig(lines: list[tuple[str, bool]]) -> None:
+        for txt, b in lines:
+            p = _add_p(doc, txt, size_pt=15.0, bold=b, align=WD_ALIGN_PARAGRAPH.RIGHT, before_pt=1, after_pt=1)
+            p.paragraph_format.right_indent = Cm(0.5)
+
+    _add_right_sig([
+        ("ลงชื่อ....................................................ครูผู้สอน", False),
+        (f"({requester})", False),
+        (f"ตำแหน่ง  {requester_title}", False),
+    ])
+    _add_p(doc, "", before_pt=4, after_pt=2)
+    _add_right_sig([
+        ("ความเห็นรองฯ ฝ่ายวิชาการ  -  ได้ตรวจสอบถูกต้องแล้ว", True),
+        ("เห็นสมควรอนุมัติตามเสนอ", False),
+        ("ลงชื่อ....................................................", False),
+        (f"({deputy_academic})", False),
+    ])
+    _add_p(doc, "", before_pt=4, after_pt=2)
+    _add_right_sig([
+        ("ความเห็นรองฯ ฝ่ายบริหารทรัพยากร  -  ได้ตรวจสอบถูกต้องแล้ว", True),
+        ("เห็นสมควรอนุมัติตามเสนอ", False),
+        ("ลงชื่อ....................................................", False),
+        (f"({deputy_resource})", False),
+    ])
+    _add_p(doc, "", before_pt=6, after_pt=2)
+    _add_p(doc, "อนุมัติ", size_pt=15.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=4, after_pt=6)
+    _add_p(doc, "ลงชื่อ....................................................", size_pt=15.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=2, after_pt=1)
+    _add_p(doc, f"({director_override})", size_pt=15.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=1, after_pt=1)
+    _add_p(doc, dir_title, size_pt=15.0, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=1, after_pt=1)
+
+    # --- PAGE 2+: แบบใบเบิกเงินค่าสอนพิเศษวิทยาลัยการอาชีพเชียงราย (1 หน้าต่อ 1 สัปดาห์) ---
+    for w in weeks:
+        doc.add_page_break()
+        w_no = to_thai_digits(str(w.get("week_no") or 1))
+        w_range = to_thai_digits(str(w.get("date_range_text") or "-"))
+        w_sign_date = to_thai_digits(str(w.get("sign_date_text") or doc_date))
+        perm_mark = "/" if teacher_type == "permanent" else " "
+        cont_mark = "/" if teacher_type != "permanent" else " "
+
+        _add_p(doc, f"แบบใบเบิกเงินค่าสอนพิเศษ{org_name}", size_pt=16.5, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, before_pt=0, after_pt=2)
+        _add_p(doc, f"แผนกวิชา  {department}", size_pt=14.5, before_pt=1, after_pt=1)
+        _add_p(doc, f"เงินค่าสอนพิเศษ   ( {perm_mark} ) ครูประจำ     ( {cont_mark} ) ครูอัตราจ้าง", size_pt=14.5, before_pt=1, after_pt=1)
+        _add_p(doc, to_thai_digits(f"ข้าพเจ้า  {requester}   ตำแหน่ง  {requester_title}   หน้าที่พิเศษ  {special_duty}"), size_pt=14.5, before_pt=1, after_pt=1)
+        _add_p(doc, to_thai_digits(f"ขอเบิกเงินค่าสอนนอกเวลา ระดับชั้น  {level_label}   ต้องสอนในเวลาราชการไม่น้อยกว่า  {base_hours:g}  คาบ/สัปดาห์"), size_pt=14.5, before_pt=1, after_pt=1)
+        _add_p(doc, f"สัปดาห์ที่  {w_no}   {w_range}", size_pt=14.5, before_pt=1, after_pt=3)
+        _add_p(doc, "ข้อมูลการสอน", size_pt=14.5, bold=True, before_pt=2, after_pt=2)
+
+        # 9-column table matching Excel layout
+        col_w = [1.5, 1.9, 1.5, 2.0, 4.3, 2.2, 1.1, 1.1, 2.4]
+        entries = w.get("entries") or []
+        row_count = max(len(entries), 1)
+        tbl = doc.add_table(rows=2 + row_count + 1, cols=9)
+        headers_top = ["วัน", "ว/ด/ป", "แผนก/ชั้น", "รหัสวิชา", "วิชา", "ช่วงเวลา", "คาบ", "", "หมายเหตุ"]
+        for c_idx, txt in enumerate(headers_top):
+            cell = tbl.rows[0].cells[c_idx]
+            p = cell.paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            if txt:
+                _apply_font(p.add_run(txt), size_pt=13.0, bold=True)
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+
+        # Sub-headers for คาบ -> ปวช / ปวส
+        for c_idx, sub_txt in [(6, "ปวช"), (7, "ปวส")]:
+            cell = tbl.rows[1].cells[c_idx]
+            p = cell.paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            _apply_font(p.add_run(sub_txt), size_pt=12.5, bold=True)
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+
+        # Merge headers
+        tbl.rows[0].cells[6].merge(tbl.rows[0].cells[7])
+        for c_idx in [0, 1, 2, 3, 4, 5, 8]:
+            tbl.rows[0].cells[c_idx].merge(tbl.rows[1].cells[c_idx])
+
+        w_sum_periods = 0.0
+        for r_i in range(row_count):
+            row = tbl.rows[2 + r_i]
+            e = entries[r_i] if r_i < len(entries) else {}
+            is_holiday = bool(e.get("is_holiday"))
+            hrs = float(e.get("periods") or 0)
+            if not is_holiday:
+                w_sum_periods += hrs
+            lvl = str(e.get("level") or "ปวช")
+            pvc_txt = to_thai_digits(f"{hrs:g}") if (not is_holiday and hrs > 0 and "ปวส" not in lvl) else ""
+            pvs_txt = to_thai_digits(f"{hrs:g}") if (not is_holiday and hrs > 0 and "ปวส" in lvl) else ""
+            vals = [
+                (str(e.get("day_name") or ""), WD_ALIGN_PARAGRAPH.CENTER),
+                (to_thai_digits(str(e.get("date_text") or "")), WD_ALIGN_PARAGRAPH.CENTER),
+                (to_thai_digits(str(e.get("class_group") or "")), WD_ALIGN_PARAGRAPH.CENTER),
+                (to_thai_digits(str(e.get("course_code") or "")), WD_ALIGN_PARAGRAPH.CENTER),
+                (str(e.get("course_name") or ""), WD_ALIGN_PARAGRAPH.LEFT),
+                (to_thai_digits(str(e.get("time_range") or "")), WD_ALIGN_PARAGRAPH.CENTER),
+                (pvc_txt, WD_ALIGN_PARAGRAPH.CENTER),
+                (pvs_txt, WD_ALIGN_PARAGRAPH.CENTER),
+                (str(e.get("note") or ""), WD_ALIGN_PARAGRAPH.CENTER),
+            ]
+            for c_idx, (txt, align) in enumerate(vals):
+                cell = row.cells[c_idx]
+                p = cell.paragraphs[0]
+                p.alignment = align
+                p.paragraph_format.space_before = Pt(0.5)
+                p.paragraph_format.space_after = Pt(0.5)
+                _apply_font(p.add_run(txt), size_pt=12.5)
+                cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+
+        # Total row
+        tot_row = tbl.rows[2 + row_count]
+        tot_p_lbl = tot_row.cells[4].paragraphs[0]
+        tot_p_lbl.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        _apply_font(tot_p_lbl.add_run("รวม"), size_pt=13.0, bold=True)
+        tot_row.cells[6].merge(tot_row.cells[7])
+        tot_p_val = tot_row.cells[6].paragraphs[0]
+        tot_p_val.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        _apply_font(tot_p_val.add_run(to_thai_digits(f"{w_sum_periods:g}")), size_pt=13.0, bold=True)
+
+        _style_grid(tbl, col_w)
+
+        # Summary block
+        w_claim_hours = float(w.get("claim_hours") if w.get("claim_hours") is not None else max(0.0, w_sum_periods - base_hours))
+        w_rate = float(w.get("rate_per_hour") or default_rate)
+        w_claim_amt = round(w_claim_hours * w_rate, 2)
+        w_sub_hours = float(w.get("sub_hours") or 0)
+        w_sub_rate = float(w.get("sub_rate_per_hour") or w_rate)
+        w_sub_amt = round(w_sub_hours * w_sub_rate, 2)
+        w_sub_for = str(w.get("sub_for") or "")
+        w_total_amt = round(w_claim_amt + w_sub_amt, 2)
+
+        _add_p(doc, "สรุป", size_pt=14.0, bold=True, before_pt=4, after_pt=1)
+        _add_p(
+            doc,
+            to_thai_digits(f"จำนวนที่ขอเบิก  {w_claim_hours:g}  ชั่วโมง   อัตราชั่วโมงละ  {w_rate:,.0f}  บาท   เป็นเงิน  {w_claim_amt:,.0f}  บาท"),
+            size_pt=13.5,
+            indent_cm=0.8,
+            before_pt=1,
+            after_pt=1,
+        )
+        if w_sub_hours > 0:
+            _add_p(
+                doc,
+                to_thai_digits(f"จำนวนที่ขอเบิก  {w_sub_hours:g}  ชั่วโมง   อัตราชั่วโมงละ  {w_sub_rate:,.0f}  บาท   เป็นเงิน  {w_sub_amt:,.0f}  บาท  (สอนแทน {w_sub_for})"),
+                size_pt=13.5,
+                indent_cm=0.8,
+                before_pt=1,
+                after_pt=1,
+            )
+        _add_p(
+            doc,
+            to_thai_digits(f"รวมเป็นเงิน  {w_total_amt:,.0f}  บาท"),
+            size_pt=14.0,
+            bold=True,
+            align=WD_ALIGN_PARAGRAPH.RIGHT,
+            before_pt=2,
+            after_pt=4,
+        )
+        _add_p(doc, "ข้าพเจ้าขอรับรองว่าข้อมูลดังกล่าวเป็นจริงทุกประการ", size_pt=13.5, indent_cm=0.8, before_pt=1, after_pt=3)
+
+        def _borderless_sig_row(items: list[tuple[str, str, str, str]], col_cm: float) -> None:
+            stbl = doc.add_table(rows=1, cols=len(items))
+            stbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+            tbl_pr = stbl._tbl.tblPr
+            if tbl_pr is not None:
+                tbl_pr.append(
+                    parse_xml(
+                        f'<w:tblBorders {nsdecls("w")}>'
+                        f'<w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/>'
+                        f'<w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/>'
+                        f"</w:tblBorders>"
+                    )
+                )
+            for idx, (top_note, role_lbl, nm, dt_txt) in enumerate(items):
+                c = stbl.rows[0].cells[idx]
+                c.width = Cm(col_cm)
+                p0 = c.paragraphs[0]
+                p0.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p0.paragraph_format.space_before = Pt(1)
+                p0.paragraph_format.space_after = Pt(1)
+                if top_note:
+                    _apply_font(p0.add_run(top_note), size_pt=12.5, bold=True)
+                    p_sig = c.add_paragraph()
+                    p_sig.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    p_sig.paragraph_format.space_before = Pt(1)
+                    p_sig.paragraph_format.space_after = Pt(1)
+                else:
+                    p_sig = p0
+                _apply_font(p_sig.add_run(f"ลงชื่อ........................{role_lbl}"), size_pt=12.5)
+                p_nm = c.add_paragraph()
+                p_nm.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_nm.paragraph_format.space_before = Pt(1)
+                p_nm.paragraph_format.space_after = Pt(1)
+                _apply_font(p_nm.add_run(f"({nm})"), size_pt=12.5)
+                p_dt = c.add_paragraph()
+                p_dt.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_dt.paragraph_format.space_before = Pt(1)
+                p_dt.paragraph_format.space_after = Pt(3)
+                _apply_font(p_dt.add_run(dt_txt), size_pt=12.0)
+
+        _borderless_sig_row(
+            [
+                ("", "ครูผู้สอน", requester, w_sign_date),
+                ("", "ผู้รับเงิน", requester, w_sign_date),
+            ],
+            9.0,
+        )
+        _borderless_sig_row(
+            [
+                ("ได้ผ่านการตรวจสอบแล้ว", "หัวหน้าแผนกวิชา", dept_head, w_sign_date),
+                ("ได้ผ่านการตรวจสอบแล้ว", "หัวหน้างานพัฒนาหลักสูตรฯ", curriculum_head, "......../......../........"),
+            ],
+            9.0,
+        )
+        _borderless_sig_row(
+            [
+                ("ได้ผ่านการตรวจสอบแล้ว", "รองฯ ฝ่ายวิชาการ", deputy_academic, "......../......../........"),
+                ("ได้ผ่านการตรวจสอบแล้ว", "หัวหน้างานการเงิน", finance_head, "......../......../........"),
+                ("ได้ผ่านการตรวจสอบแล้ว", "รองฯ ฝ่ายบริหารทรัพยากร", deputy_resource, "......../......../........"),
+            ],
+            6.0,
+        )
+
+    return doc
+
+
 def generate_division_form(
     form_type: str,
     payload: dict[str, Any],
@@ -397,8 +731,12 @@ def generate_division_form(
         raise ValueError(f"Unsupported division form_type: {form_type}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    if form_type == "repair_request":
-        doc = _build_repair_request_doc(payload, org_profile)
+    if form_type in ("repair_request", "overload_teaching"):
+        doc = (
+            _build_repair_request_doc(payload, org_profile)
+            if form_type == "repair_request"
+            else _build_overload_teaching_doc(payload, org_profile)
+        )
         docx_path = out_dir / f"{prefix}_{form_type}.docx"
         doc.save(docx_path)
         pdf_path = convert_office_to_pdf(docx_path, out_dir) if convert_pdf else None
@@ -494,40 +832,6 @@ def generate_division_form(
             bold=True,
         )
         _add_signatures(doc, "ผู้ขออนุญาต", requester, requester_title, "ผู้อนุมัติ", dir_name, dir_title, req_sig)
-
-    elif form_type == "overload_teaching":
-        semester = to_thai_digits(str(payload.get("semester") or f"2/{current_buddhist_year()}"))
-        month_label = to_thai_digits(str(payload.get("month_label") or "พฤศจิกายน ๒๕๖๙"))
-        base_hours = to_thai_digits(str(payload.get("base_load_hours") or 18))
-        courses = payload.get("courses") or []
-        _add_p(
-            doc,
-            to_thai_digits(
-                f"ข้าพเจ้า {requester} ตำแหน่ง {requester_title} ภาคเรียนที่ {semester} ประจำเดือน {month_label} "
-                f"(ภาระงานสอนปกติ {base_hours} คาบ/สัปดาห์) ขอเบิกค่าสอนเกินภาระงานดังรายการต่อไปนี้"
-            ),
-            indent_cm=1.5,
-        )
-        rows: list[list[tuple[str, WD_ALIGN_PARAGRAPH]]] = []
-        total_money = 0.0
-        for i, c in enumerate(courses, start=1):
-            hrs = float(c.get("extra_hours") or 0)
-            rate = float(c.get("rate_per_hour") or 200)
-            amt = round(hrs * rate, 2)
-            total_money += amt
-            rows.append(
-                [
-                    (to_thai_digits(str(i)), WD_ALIGN_PARAGRAPH.CENTER),
-                    (to_thai_digits(str(c.get("course_code") or "-")), WD_ALIGN_PARAGRAPH.CENTER),
-                    (str(c.get("course_name") or "-"), WD_ALIGN_PARAGRAPH.LEFT),
-                    (to_thai_digits(f"{hrs:g}"), WD_ALIGN_PARAGRAPH.CENTER),
-                    (to_thai_digits(f"{rate:,.2f}"), WD_ALIGN_PARAGRAPH.RIGHT),
-                    (to_thai_digits(f"{amt:,.2f}"), WD_ALIGN_PARAGRAPH.RIGHT),
-                ]
-            )
-        _add_table(doc, ["ที่", "รหัสวิชา", "ชื่อวิชา", "คาบเกิน", "อัตรา/คาบ", "เป็นเงิน (บาท)"], rows, [1.2, 2.8, 6.2, 2.0, 2.3, 2.5])
-        _add_p(doc, to_thai_digits(f"รวมขอเบิกทั้งสิ้น  {total_money:,.2f} บาท  ({baht_text(total_money)})"), bold=True, align=WD_ALIGN_PARAGRAPH.RIGHT, before_pt=4)
-        _add_signatures(doc, "ผู้ขอเบิก", requester, requester_title, "ผู้รับรอง (หัวหน้าแผนก/งาน)", dept_head or "................................................", "หัวหน้าแผนกวิชา/งาน", req_sig)
 
     elif form_type == "internship_supervision":
         semester = to_thai_digits(str(payload.get("semester") or f"2/{current_buddhist_year()}"))

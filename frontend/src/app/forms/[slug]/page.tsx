@@ -7,9 +7,69 @@ import { ArrowLeft, Download, Eye, FileCheck2, FolderPlus, ImagePlus, Loader2, P
 import { DocumentPreviewPanel } from "@/components/DocumentPreviewPanel";
 import { NumericInput } from "@/components/NumericInput";
 import { ResponsivePreviewModal } from "@/components/ResponsivePreviewModal";
-import { api, API_BASE, UserProfile } from "@/lib/api";
+import { api, API_BASE, CourseRecord, UserProfile } from "@/lib/api";
 import { DIVISION_FORM_META, DivisionFormSlug } from "@/lib/divisionDocuments";
 import { toastError, toastInfo, toastSuccess } from "@/lib/swal";
+
+interface OverloadEntry {
+  day_name: string;
+  date_text: string;
+  class_group: string;
+  course_code: string;
+  course_name: string;
+  time_range: string;
+  level: "ปวช" | "ปวส";
+  periods: number;
+  is_holiday: boolean;
+  note: string;
+}
+
+interface OverloadWeek {
+  week_no: number;
+  date_range_text: string;
+  sign_date_text: string;
+  entries: OverloadEntry[];
+  claim_hours_override: number | null;
+  rate_per_hour: number;
+  sub_hours: number;
+  sub_rate_per_hour: number;
+  sub_for: string;
+}
+
+function emptyOverloadEntry(dayName = "จันทร์"): OverloadEntry {
+  return {
+    day_name: dayName,
+    date_text: "",
+    class_group: "ปวช.2",
+    course_code: "",
+    course_name: "",
+    time_range: "08:10 - 12:10",
+    level: "ปวช",
+    periods: 4,
+    is_holiday: false,
+    note: "",
+  };
+}
+
+function emptyOverloadWeek(weekNo = 1, rate = 200): OverloadWeek {
+  return {
+    week_no: weekNo,
+    date_range_text: "ระหว่างวันที่ ....... เดือน ............... พ.ศ. 2569 ถึงวันที่ ....... เดือน ............... พ.ศ. 2569",
+    sign_date_text: "",
+    entries: [
+      emptyOverloadEntry("จันทร์"),
+      emptyOverloadEntry("อังคาร"),
+      emptyOverloadEntry("พุธ"),
+      emptyOverloadEntry("พฤหัสบดี"),
+      emptyOverloadEntry("ศุกร์"),
+    ],
+    claim_hours_override: null,
+    rate_per_hour: rate,
+    sub_hours: 0,
+    sub_rate_per_hour: rate,
+    sub_for: "",
+  };
+}
 
 function isValidSlug(s: string): s is DivisionFormSlug {
   return s in DIVISION_FORM_META;
@@ -51,13 +111,21 @@ export default function DivisionDynamicFormPage() {
   const [otherAmount, setOtherAmount] = useState(0);
   const [travelers, setTravelers] = useState<Array<{ name: string; position: string }>>([{ name: "", position: "" }]);
 
-  // Overload Teaching
+  // Overload Teaching (แบบใบเบิกเงินนอกเวลา 1/2569)
   const [semester, setSemester] = useState("2/2569");
   const [monthLabel, setMonthLabel] = useState("พฤศจิกายน 2569");
-  const [baseLoadHours, setBaseLoadHours] = useState(18);
-  const [overloadCourses, setOverloadCourses] = useState<
-    Array<{ course_code: string; course_name: string; extra_hours: number; rate_per_hour: number }>
-  >([{ course_code: "", course_name: "", extra_hours: 0, rate_per_hour: 200 }]);
+  const [baseLoadHours, setBaseLoadHours] = useState(12);
+  const [overloadTeacherType, setOverloadTeacherType] = useState<"permanent" | "contract">("contract");
+  const [overloadSpecialDuty, setOverloadSpecialDuty] = useState("");
+  const [overloadLevelLabel, setOverloadLevelLabel] = useState("ปวช.");
+  const [overloadDefaultRate, setOverloadDefaultRate] = useState(200);
+  const [overloadCurriculumHead, setOverloadCurriculumHead] = useState("");
+  const [overloadDeputyAcademic, setOverloadDeputyAcademic] = useState("");
+  const [overloadFinanceHead, setOverloadFinanceHead] = useState("");
+  const [overloadDeputyResource, setOverloadDeputyResource] = useState("");
+  const [overloadDirector, setOverloadDirector] = useState("");
+  const [overloadWeeks, setOverloadWeeks] = useState<OverloadWeek[]>([emptyOverloadWeek(1, 200)]);
+  const [myCourses, setMyCourses] = useState<CourseRecord[]>([]);
 
   // Internship Supervision
   const [companyName, setCompanyName] = useState("");
@@ -139,11 +207,27 @@ export default function DivisionDynamicFormPage() {
       }
       const dir = list.find((x) => x.role === "director");
       if (dir?.email) setApproverEmail(dir.email);
+      if (dir?.full_name) setOverloadDirector((p) => p || dir.full_name);
       const depRes = list.find(
         (x) => x.is_active && x.role === "deputy_director" && (x.division_code === "ฝบ." || x.position_title.includes("บริหารทรัพยากร"))
       );
-      if (depRes?.full_name) setRepairDeputyName(depRes.full_name);
+      if (depRes?.full_name) {
+        setRepairDeputyName(depRes.full_name);
+        setOverloadDeputyResource((p) => p || depRes.full_name);
+      }
+      const depAcad = list.find(
+        (x) => x.is_active && x.role === "deputy_director" && (x.division_code === "ฝว." || x.position_title.includes("วิชาการ"))
+      );
+      if (depAcad?.full_name) setOverloadDeputyAcademic((p) => p || depAcad.full_name);
+      const currH = list.find((x) => x.is_active && (x.position_title.includes("หลักสูตร") || (x.head_units || []).some((h) => h.includes("หลักสูตร"))));
+      if (currH?.full_name) setOverloadCurriculumHead((p) => p || currH.full_name);
+      const finH = list.find((x) => x.is_active && (x.position_title.includes("การเงิน") || (x.head_units || []).some((h) => h.includes("การเงิน"))));
+      if (finH?.full_name) setOverloadFinanceHead((p) => p || finH.full_name);
     });
+
+    if (slug === "overload_teaching") {
+      api.listCourses(true).then((res) => setMyCourses(res.courses || [])).catch(() => {});
+    }
 
     const editId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null;
     if (editId) {
@@ -192,7 +276,24 @@ export default function DivisionDynamicFormPage() {
             if (p.semester !== undefined) setSemester(String(p.semester || ""));
             if (p.month_label !== undefined) setMonthLabel(String(p.month_label || ""));
             if (p.base_load_hours !== undefined) setBaseLoadHours(Number(p.base_load_hours));
-            if (Array.isArray(p.courses) && p.courses.length > 0) setOverloadCourses(p.courses);
+            if (p.teacher_type === "permanent" || p.teacher_type === "contract") setOverloadTeacherType(p.teacher_type);
+            if (p.special_duty !== undefined) setOverloadSpecialDuty(String(p.special_duty || ""));
+            if (p.level_label !== undefined) setOverloadLevelLabel(String(p.level_label || ""));
+            if (p.rate_per_hour !== undefined) setOverloadDefaultRate(Number(p.rate_per_hour));
+            if (p.curriculum_head_name !== undefined) setOverloadCurriculumHead(String(p.curriculum_head_name || ""));
+            if (p.deputy_academic_name !== undefined) setOverloadDeputyAcademic(String(p.deputy_academic_name || ""));
+            if (p.finance_head_name !== undefined) setOverloadFinanceHead(String(p.finance_head_name || ""));
+            if (p.deputy_resource_name !== undefined) setOverloadDeputyResource(String(p.deputy_resource_name || ""));
+            if (p.director_name !== undefined) setOverloadDirector(String(p.director_name || ""));
+            if (Array.isArray(p.weeks) && p.weeks.length > 0) {
+              setOverloadWeeks(
+                p.weeks.map((w: any) => ({
+                  ...emptyOverloadWeek(Number(w.week_no || 1), Number(w.rate_per_hour || 200)),
+                  ...w,
+                  claim_hours_override: w.claim_hours !== undefined && w.claim_hours !== null ? Number(w.claim_hours) : null,
+                }))
+              );
+            }
           } else if (slug === "internship_supervision") {
             if (p.semester !== undefined) setSemester(String(p.semester || ""));
             if (p.company_name !== undefined) setCompanyName(String(p.company_name || ""));
@@ -234,10 +335,22 @@ export default function DivisionDynamicFormPage() {
     }
   }, [slug]);
 
-  const overloadTotal = useMemo(
-    () => overloadCourses.reduce((acc, c) => acc + Number(c.extra_hours || 0) * Number(c.rate_per_hour || 0), 0),
-    [overloadCourses]
-  );
+  const overloadSummary = useMemo(() => {
+    let totalPeriodsAll = 0;
+    let totalOverloadPeriods = 0;
+    let totalAmount = 0;
+    for (const w of overloadWeeks) {
+      const wSum = w.entries.reduce((acc, e) => acc + (e.is_holiday ? 0 : Number(e.periods || 0)), 0);
+      const claimHrs = w.claim_hours_override !== null ? w.claim_hours_override : Math.max(0, wSum - baseLoadHours);
+      const rate = Number(w.rate_per_hour || overloadDefaultRate);
+      const subHrs = Number(w.sub_hours || 0);
+      const subRate = Number(w.sub_rate_per_hour || rate);
+      totalPeriodsAll += wSum;
+      totalOverloadPeriods += claimHrs + subHrs;
+      totalAmount += claimHrs * rate + subHrs * subRate;
+    }
+    return { totalPeriodsAll, totalOverloadPeriods, totalAmount };
+  }, [overloadWeeks, baseLoadHours, overloadDefaultRate]);
 
   function buildPayload(): Record<string, unknown> {
     const base: Record<string, unknown> = {
@@ -295,8 +408,31 @@ export default function DivisionDynamicFormPage() {
         ...base,
         semester,
         month_label: monthLabel,
+        teacher_type: overloadTeacherType,
+        special_duty: overloadSpecialDuty,
+        level_label: overloadLevelLabel,
         base_load_hours: baseLoadHours,
-        courses: overloadCourses.filter((c) => c.course_code.trim() || c.course_name.trim()),
+        rate_per_hour: overloadDefaultRate,
+        curriculum_head_name: overloadCurriculumHead,
+        deputy_academic_name: overloadDeputyAcademic,
+        finance_head_name: overloadFinanceHead,
+        deputy_resource_name: overloadDeputyResource,
+        director_name: overloadDirector,
+        weeks: overloadWeeks.map((w) => {
+          const wSum = w.entries.reduce((acc, e) => acc + (e.is_holiday ? 0 : Number(e.periods || 0)), 0);
+          const claimHrs = w.claim_hours_override !== null ? w.claim_hours_override : Math.max(0, wSum - baseLoadHours);
+          return {
+            week_no: w.week_no,
+            date_range_text: w.date_range_text,
+            sign_date_text: w.sign_date_text,
+            entries: w.entries.filter((e) => e.day_name.trim() || e.course_code.trim() || e.course_name.trim()),
+            claim_hours: claimHrs,
+            rate_per_hour: w.rate_per_hour,
+            sub_hours: w.sub_hours,
+            sub_rate_per_hour: w.sub_rate_per_hour,
+            sub_for: w.sub_for,
+          };
+        }),
       };
     }
     if (slug === "internship_supervision") {
@@ -828,42 +964,446 @@ export default function DivisionDynamicFormPage() {
 
               {slug === "overload_teaching" && (
                 <>
+                  {/* 1. ข้อมูลผู้เบิก & เกณฑ์ภาระงาน */}
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     <div>
-                      <label className="mb-1 block font-semibold text-[#475569]">ภาคเรียน / ปีการศึกษา</label>
-                      <input type="text" value={semester} onChange={(e) => setSemester(e.target.value)} className="ledger-input py-1.5 text-xs" />
+                      <label className="mb-1 block font-semibold text-[#475569]">ประเภทบุคลากร</label>
+                      <select
+                        value={overloadTeacherType}
+                        onChange={(e) => {
+                          const t = e.target.value as "permanent" | "contract";
+                          setOverloadTeacherType(t);
+                          setBaseLoadHours(t === "permanent" ? 18 : 12);
+                        }}
+                        className="ledger-input py-1.5 text-xs"
+                      >
+                        <option value="contract">ครูอัตราจ้าง (เกณฑ์ 12 คาบ/สัปดาห์)</option>
+                        <option value="permanent">ครูประจำ (เกณฑ์ 18 คาบ/สัปดาห์)</option>
+                      </select>
                     </div>
                     <div>
-                      <label className="mb-1 block font-semibold text-[#475569]">ประจำเดือน</label>
-                      <input type="text" value={monthLabel} onChange={(e) => setMonthLabel(e.target.value)} className="ledger-input py-1.5 text-xs" />
+                      <label className="mb-1 block font-semibold text-[#475569]">ระดับชั้นที่ขอเบิก</label>
+                      <select value={overloadLevelLabel} onChange={(e) => setOverloadLevelLabel(e.target.value)} className="ledger-input py-1.5 text-xs">
+                        <option value="ปวช.">ปวช.</option>
+                        <option value="ปวส.">ปวส.</option>
+                        <option value="ปวช./ปวส.">ปวช./ปวส.</option>
+                      </select>
                     </div>
                     <div>
-                      <label className="mb-1 block font-semibold text-[#475569]">ภาระงานสอนปกติ (คาบ/สัปดาห์)</label>
-                      <NumericInput min={0} placeholder="18" value={baseLoadHours} onChangeValue={setBaseLoadHours} className="ledger-input py-1.5 text-xs" />
+                      <label className="mb-1 block font-semibold text-[#475569]">ต้องสอนในเวลาราชการไม่น้อยกว่า (คาบ/สัปดาห์)</label>
+                      <NumericInput min={0} placeholder="12" value={baseLoadHours} onChangeValue={setBaseLoadHours} className="ledger-input py-1.5 text-xs" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block font-semibold text-[#475569]">หน้าที่พิเศษ (ถ้ามี)</label>
+                      <input type="text" value={overloadSpecialDuty} onChange={(e) => setOverloadSpecialDuty(e.target.value)} placeholder="เช่น เจ้าหน้าที่งานศูนย์ดิจิทัลและสื่อสารองค์กร" className="ledger-input py-1.5 text-xs" />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-semibold text-[#475569]">อัตราค่าสอนเริ่มต้น (บาท/ชม.)</label>
+                      <NumericInput min={0} placeholder="200" value={overloadDefaultRate} onChangeValue={setOverloadDefaultRate} className="ledger-input py-1.5 text-xs" />
                     </div>
                   </div>
-                  <div className="space-y-2 border-t border-[#E2E8F0] pt-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#0F172A]">
-                      <span>รายวิชาสอนเกินภาระงาน (รวม {overloadTotal.toLocaleString("th-TH", { minimumFractionDigits: 2 })} บาท)</span>
-                      <button type="button" onClick={() => setOverloadCourses((p) => [...p, { course_code: "", course_name: "", extra_hours: 0, rate_per_hour: 200 }])} className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] px-2 py-1 text-[11px] font-semibold hover:bg-slate-50">
-                        <Plus className="h-3 w-3" /> เพิ่มรายวิชา
-                      </button>
+
+                  {/* 2. สรุปยอดรวมงบหน้า ปวช./ปวส. */}
+                  <div className="grid grid-cols-3 gap-2 rounded-md border border-blue-200 bg-[#EFF6FF] p-3 text-center">
+                    <div>
+                      <div className="text-[11px] text-[#475569]">คาบสอนรวมทั้งหมด</div>
+                      <div className="text-base font-bold text-[#0F172A]">{overloadSummary.totalPeriodsAll} คาบ</div>
                     </div>
-                    {overloadCourses.map((c, idx) => (
-                      <div key={idx} className="grid grid-cols-12 gap-1.5 rounded border border-[#E2E8F0] bg-[#F8FAFC] p-2">
-                        <input type="text" placeholder="รหัสวิชา" value={c.course_code} onChange={(e) => setOverloadCourses((p) => p.map((x, i) => (i === idx ? { ...x, course_code: e.target.value } : x)))} className="ledger-input col-span-4 py-1 text-xs sm:col-span-3" />
-                        <input type="text" placeholder="ชื่อวิชา" value={c.course_name} onChange={(e) => setOverloadCourses((p) => p.map((x, i) => (i === idx ? { ...x, course_name: e.target.value } : x)))} className="ledger-input col-span-8 py-1 text-xs sm:col-span-4" />
-                        <div className="col-span-5 sm:col-span-2">
-                          <NumericInput decimal min={0} placeholder="คาบเกิน" value={c.extra_hours} onChangeValue={(v) => setOverloadCourses((p) => p.map((x, i) => (i === idx ? { ...x, extra_hours: v } : x)))} className="ledger-input py-1 text-xs" />
-                        </div>
-                        <div className="col-span-5 sm:col-span-2">
-                          <NumericInput decimal min={0} placeholder="อัตรา/คาบ" value={c.rate_per_hour} onChangeValue={(v) => setOverloadCourses((p) => p.map((x, i) => (i === idx ? { ...x, rate_per_hour: v } : x)))} className="ledger-input py-1 text-xs" />
-                        </div>
-                        <button type="button" onClick={() => setOverloadCourses((p) => p.filter((_, i) => i !== idx))} className="col-span-2 flex items-center justify-center text-slate-400 hover:text-[#B91C1C] sm:col-span-1">
-                          <Trash2 className="h-3.5 w-3.5" />
+                    <div>
+                      <div className="text-[11px] text-[#475569]">คาบสอนพิเศษรวม</div>
+                      <div className="text-base font-bold text-[#1D4ED8]">{overloadSummary.totalOverloadPeriods} คาบ</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-[#475569]">รวมเป็นเงินทั้งสิ้น</div>
+                      <div className="text-base font-bold text-emerald-700">{overloadSummary.totalAmount.toLocaleString("th-TH")} บาท</div>
+                    </div>
+                  </div>
+
+                  {/* 3. รายละเอียดรายสัปดาห์ */}
+                  <div className="space-y-3 border-t border-[#E2E8F0] pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#0F172A]">ตารางสอนรายสัปดาห์ ({overloadWeeks.length} สัปดาห์)</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const last = overloadWeeks[overloadWeeks.length - 1];
+                            if (!last) {
+                              setOverloadWeeks([emptyOverloadWeek(1, overloadDefaultRate)]);
+                              return;
+                            }
+                            setOverloadWeeks((prev) => [
+                              ...prev,
+                              {
+                                ...last,
+                                week_no: Number(last.week_no || prev.length) + 1,
+                                entries: last.entries.map((e) => ({ ...e })),
+                              },
+                            ]);
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-blue-200 bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] hover:bg-blue-100"
+                        >
+                          <Plus className="h-3 w-3" /> คัดลอกสัปดาห์ก่อนหน้า
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOverloadWeeks((prev) => [...prev, emptyOverloadWeek(prev.length + 1, overloadDefaultRate)])
+                          }
+                          className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-semibold hover:bg-slate-50"
+                        >
+                          <Plus className="h-3 w-3" /> เพิ่มสัปดาห์ใหม่
                         </button>
                       </div>
-                    ))}
+                    </div>
+
+                    {overloadWeeks.map((w, wIdx) => {
+                      const wSumPeriods = w.entries.reduce((acc, e) => acc + (e.is_holiday ? 0 : Number(e.periods || 0)), 0);
+                      const autoClaim = Math.max(0, wSumPeriods - baseLoadHours);
+                      const effectiveClaim = w.claim_hours_override !== null ? w.claim_hours_override : autoClaim;
+                      const wAmount = effectiveClaim * Number(w.rate_per_hour || overloadDefaultRate) + Number(w.sub_hours || 0) * Number(w.sub_rate_per_hour || w.rate_per_hour || overloadDefaultRate);
+
+                      return (
+                        <div key={wIdx} className="space-y-2.5 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-[#1E3A8A]">สัปดาห์ที่</span>
+                              <NumericInput
+                                min={1}
+                                value={w.week_no}
+                                onChangeValue={(val) =>
+                                  setOverloadWeeks((prev) => prev.map((x, i) => (i === wIdx ? { ...x, week_no: val } : x)))
+                                }
+                                className="ledger-input w-16 bg-white py-1 text-center text-xs"
+                              />
+                              <span className="text-[11px] text-[#475569]">
+                                สอนรวม {wSumPeriods} คาบ • ขอเบิก {effectiveClaim + Number(w.sub_hours || 0)} ชม. •{" "}
+                                <strong className="text-emerald-700">{wAmount.toLocaleString("th-TH")} บาท</strong>
+                              </span>
+                            </div>
+                            {overloadWeeks.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setOverloadWeeks((prev) => prev.filter((_, i) => i !== wIdx))}
+                                className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2 py-0.5 text-[11px] text-red-600 hover:bg-red-50"
+                              >
+                                <Trash2 className="h-3 w-3" /> ลบสัปดาห์
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                            <div className="sm:col-span-2">
+                              <label className="mb-0.5 block text-[11px] font-semibold text-[#475569]">ช่วงวันที่ในสัปดาห์</label>
+                              <input
+                                type="text"
+                                value={w.date_range_text}
+                                onChange={(e) =>
+                                  setOverloadWeeks((prev) => prev.map((x, i) => (i === wIdx ? { ...x, date_range_text: e.target.value } : x)))
+                                }
+                                placeholder="ระหว่างวันที่ 10 เดือน สิงหาคม พ.ศ. 2569 ถึงวันที่ 14 เดือน สิงหาคม พ.ศ. 2569"
+                                className="ledger-input bg-white py-1 text-xs"
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-0.5 block text-[11px] font-semibold text-[#475569]">วันที่ลงชื่อท้ายสัปดาห์</label>
+                              <input
+                                type="text"
+                                value={w.sign_date_text}
+                                onChange={(e) =>
+                                  setOverloadWeeks((prev) => prev.map((x, i) => (i === wIdx ? { ...x, sign_date_text: e.target.value } : x)))
+                                }
+                                placeholder="เช่น 14 / ส.ค. / 2569"
+                                className="ledger-input bg-white py-1 text-xs"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Schedule rows */}
+                          <div className="space-y-1.5">
+                            {w.entries.map((ent, eIdx) => (
+                              <div key={eIdx} className="grid grid-cols-12 gap-1.5 rounded border border-[#E2E8F0] bg-white p-1.5">
+                                <input
+                                  type="text"
+                                  placeholder="วัน"
+                                  value={ent.day_name}
+                                  onChange={(e) =>
+                                    setOverloadWeeks((prev) =>
+                                      prev.map((wk, wi) =>
+                                        wi === wIdx
+                                          ? { ...wk, entries: wk.entries.map((en, ei) => (ei === eIdx ? { ...en, day_name: e.target.value } : en)) }
+                                          : wk
+                                      )
+                                    )
+                                  }
+                                  className="ledger-input col-span-3 py-1 text-[11px] sm:col-span-2"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="ว/ด/ป"
+                                  value={ent.date_text}
+                                  onChange={(e) =>
+                                    setOverloadWeeks((prev) =>
+                                      prev.map((wk, wi) =>
+                                        wi === wIdx
+                                          ? { ...wk, entries: wk.entries.map((en, ei) => (ei === eIdx ? { ...en, date_text: e.target.value } : en)) }
+                                          : wk
+                                      )
+                                    )
+                                  }
+                                  className="ledger-input col-span-4 py-1 text-[11px] sm:col-span-2"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="แผนก/ชั้น"
+                                  value={ent.class_group}
+                                  onChange={(e) =>
+                                    setOverloadWeeks((prev) =>
+                                      prev.map((wk, wi) =>
+                                        wi === wIdx
+                                          ? { ...wk, entries: wk.entries.map((en, ei) => (ei === eIdx ? { ...en, class_group: e.target.value } : en)) }
+                                          : wk
+                                      )
+                                    )
+                                  }
+                                  className="ledger-input col-span-5 py-1 text-[11px] sm:col-span-2"
+                                />
+                                {myCourses.length > 0 && (
+                                  <select
+                                    value=""
+                                    onChange={(e) => {
+                                      const c = myCourses.find((x) => x.id === e.target.value);
+                                      if (!c) return;
+                                      setOverloadWeeks((prev) =>
+                                        prev.map((wk, wi) =>
+                                          wi === wIdx
+                                            ? {
+                                                ...wk,
+                                                entries: wk.entries.map((en, ei) =>
+                                                  ei === eIdx
+                                                    ? {
+                                                        ...en,
+                                                        course_code: c.course_code,
+                                                        course_name: c.course_name,
+                                                        level: (c.curriculum_level || "").includes("ปวส") ? "ปวส" : "ปวช",
+                                                      }
+                                                    : en
+                                                ),
+                                              }
+                                            : wk
+                                        )
+                                      );
+                                    }}
+                                    className="ledger-input col-span-12 py-1 text-[11px] sm:col-span-6"
+                                  >
+                                    <option value="">-- ดึงรหัส/ชื่อวิชาจากคลังรายวิชาของฉัน --</option>
+                                    {myCourses.map((c) => (
+                                      <option key={c.id || c.course_code} value={c.id || ""}>
+                                        {c.course_code} {c.course_name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                                <input
+                                  type="text"
+                                  placeholder="รหัสวิชา"
+                                  value={ent.course_code}
+                                  onChange={(e) =>
+                                    setOverloadWeeks((prev) =>
+                                      prev.map((wk, wi) =>
+                                        wi === wIdx
+                                          ? { ...wk, entries: wk.entries.map((en, ei) => (ei === eIdx ? { ...en, course_code: e.target.value } : en)) }
+                                          : wk
+                                      )
+                                    )
+                                  }
+                                  className="ledger-input col-span-4 py-1 text-[11px] sm:col-span-2"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="ชื่อวิชา"
+                                  value={ent.course_name}
+                                  onChange={(e) =>
+                                    setOverloadWeeks((prev) =>
+                                      prev.map((wk, wi) =>
+                                        wi === wIdx
+                                          ? { ...wk, entries: wk.entries.map((en, ei) => (ei === eIdx ? { ...en, course_name: e.target.value } : en)) }
+                                          : wk
+                                      )
+                                    )
+                                  }
+                                  className="ledger-input col-span-8 py-1 text-[11px] sm:col-span-4"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="ช่วงเวลา"
+                                  value={ent.time_range}
+                                  onChange={(e) =>
+                                    setOverloadWeeks((prev) =>
+                                      prev.map((wk, wi) =>
+                                        wi === wIdx
+                                          ? { ...wk, entries: wk.entries.map((en, ei) => (ei === eIdx ? { ...en, time_range: e.target.value } : en)) }
+                                          : wk
+                                      )
+                                    )
+                                  }
+                                  className="ledger-input col-span-4 py-1 text-[11px] sm:col-span-2"
+                                />
+                                <select
+                                  value={ent.level}
+                                  onChange={(e) =>
+                                    setOverloadWeeks((prev) =>
+                                      prev.map((wk, wi) =>
+                                        wi === wIdx
+                                          ? {
+                                              ...wk,
+                                              entries: wk.entries.map((en, ei) =>
+                                                ei === eIdx ? { ...en, level: e.target.value as "ปวช" | "ปวส" } : en
+                                              ),
+                                            }
+                                          : wk
+                                      )
+                                    )
+                                  }
+                                  className="ledger-input col-span-3 py-1 text-[11px] sm:col-span-1"
+                                >
+                                  <option value="ปวช">ปวช</option>
+                                  <option value="ปวส">ปวส</option>
+                                </select>
+                                <div className="col-span-2 sm:col-span-1">
+                                  <NumericInput
+                                    decimal
+                                    min={0}
+                                    placeholder="คาบ"
+                                    value={ent.periods}
+                                    onChangeValue={(val) =>
+                                      setOverloadWeeks((prev) =>
+                                        prev.map((wk, wi) =>
+                                          wi === wIdx
+                                            ? { ...wk, entries: wk.entries.map((en, ei) => (ei === eIdx ? { ...en, periods: val } : en)) }
+                                            : wk
+                                        )
+                                      )
+                                    }
+                                    className="ledger-input py-1 text-center text-[11px]"
+                                  />
+                                </div>
+                                <input
+                                  type="text"
+                                  placeholder="หมายเหตุ"
+                                  value={ent.note}
+                                  onChange={(e) =>
+                                    setOverloadWeeks((prev) =>
+                                      prev.map((wk, wi) =>
+                                        wi === wIdx
+                                          ? {
+                                              ...wk,
+                                              entries: wk.entries.map((en, ei) =>
+                                                ei === eIdx
+                                                  ? { ...en, note: e.target.value, is_holiday: e.target.value.includes("วันหยุด") }
+                                                  : en
+                                              ),
+                                            }
+                                          : wk
+                                      )
+                                    )
+                                  }
+                                  className="ledger-input col-span-6 py-1 text-[11px] sm:col-span-1"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOverloadWeeks((prev) =>
+                                      prev.map((wk, wi) =>
+                                        wi === wIdx ? { ...wk, entries: wk.entries.filter((_, ei) => ei !== eIdx) } : wk
+                                      )
+                                    )
+                                  }
+                                  className="col-span-2 flex items-center justify-center text-slate-400 hover:text-[#B91C1C] sm:col-span-1"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOverloadWeeks((prev) =>
+                                  prev.map((wk, wi) =>
+                                    wi === wIdx ? { ...wk, entries: [...wk.entries, emptyOverloadEntry("")] } : wk
+                                  )
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-semibold hover:bg-slate-50"
+                            >
+                              <Plus className="h-3 w-3" /> เพิ่มคาบสอน
+                            </button>
+
+                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                              <span>ขอเบิก (ชม.):</span>
+                              <NumericInput
+                                decimal
+                                min={0}
+                                value={effectiveClaim}
+                                onChangeValue={(val) =>
+                                  setOverloadWeeks((prev) =>
+                                    prev.map((wk, wi) => (wi === wIdx ? { ...wk, claim_hours_override: val } : wk))
+                                  )
+                                }
+                                className="ledger-input w-16 bg-white py-0.5 text-center text-xs"
+                              />
+                              <span>สอนแทน (ชม.):</span>
+                              <NumericInput
+                                decimal
+                                min={0}
+                                value={w.sub_hours}
+                                onChangeValue={(val) =>
+                                  setOverloadWeeks((prev) => prev.map((wk, wi) => (wi === wIdx ? { ...wk, sub_hours: val } : wk)))
+                                }
+                                className="ledger-input w-14 bg-white py-0.5 text-center text-xs"
+                              />
+                              {w.sub_hours > 0 && (
+                                <input
+                                  type="text"
+                                  placeholder="สอนแทนใคร"
+                                  value={w.sub_for}
+                                  onChange={(e) =>
+                                    setOverloadWeeks((prev) => prev.map((wk, wi) => (wi === wIdx ? { ...wk, sub_for: e.target.value } : wk)))
+                                  }
+                                  className="ledger-input w-32 bg-white py-0.5 text-xs"
+                                />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* 4. ผู้ตรวจสอบและลงนามในแบบใบเบิก */}
+                  <div className="space-y-2 border-t border-[#E2E8F0] pt-3">
+                    <div className="font-bold text-[#0F172A]">รายชื่อผู้ตรวจสอบและลงนาม (ดึงอัตโนมัติจากระบบ แก้ไขได้)</div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-0.5 block text-[11px] font-semibold text-[#475569]">หัวหน้างานพัฒนาหลักสูตรฯ</label>
+                        <input type="text" value={overloadCurriculumHead} onChange={(e) => setOverloadCurriculumHead(e.target.value)} className="ledger-input py-1 text-xs" />
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[11px] font-semibold text-[#475569]">รองฯ ฝ่ายวิชาการ</label>
+                        <input type="text" value={overloadDeputyAcademic} onChange={(e) => setOverloadDeputyAcademic(e.target.value)} className="ledger-input py-1 text-xs" />
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[11px] font-semibold text-[#475569]">หัวหน้างานการเงิน</label>
+                        <input type="text" value={overloadFinanceHead} onChange={(e) => setOverloadFinanceHead(e.target.value)} className="ledger-input py-1 text-xs" />
+                      </div>
+                      <div>
+                        <label className="mb-0.5 block text-[11px] font-semibold text-[#475569]">รองฯ ฝ่ายบริหารทรัพยากร</label>
+                        <input type="text" value={overloadDeputyResource} onChange={(e) => setOverloadDeputyResource(e.target.value)} className="ledger-input py-1 text-xs" />
+                      </div>
+                    </div>
                   </div>
                 </>
               )}
