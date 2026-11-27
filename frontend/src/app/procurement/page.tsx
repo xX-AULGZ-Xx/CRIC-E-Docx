@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, Eye, FileCheck2, PackageCheck, Plus, Send, Sparkles, Trash2 } from "lucide-react";
+import { Download, Eye, FileCheck2, FolderPlus, PackageCheck, Plus, Send, Sparkles, Trash2 } from "lucide-react";
 import { DocumentPreviewPanel } from "@/components/DocumentPreviewPanel";
 import { NumericInput } from "@/components/NumericInput";
 import { ResponsivePreviewModal } from "@/components/ResponsivePreviewModal";
@@ -158,6 +158,73 @@ export default function ProcurementBundlePage() {
         setDeputyResourceName((prev) => prev || sp1.deputy_resource || "");
       }
     }).catch(() => {});
+
+    const editId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null;
+    if (editId) {
+      api
+        .getDocument(editId)
+        .then(({ document: d }) => {
+          const p = (typeof d.payload_json === "string" ? JSON.parse(d.payload_json) : d.payload_json || {}) as Record<string, any>;
+          setSavedDocId(d.id);
+          if (p.project_name) setProjectName(String(p.project_name));
+          if (p.doc_number !== undefined) setDocNumber(String(p.doc_number || ""));
+          if (p.budget_year_be) setBudgetYearBe(Number(p.budget_year_be));
+          if (p.department_name) setDepartmentName(String(p.department_name));
+          if (p.division_name) setDivisionName(String(p.division_name));
+          if (p.level_label) setLevelLabel(String(p.level_label));
+          if (p.student_count !== undefined) setStudentCount(Number(p.student_count));
+          if (p.semester_label) setSemesterLabel(String(p.semester_label));
+          if (p.doc_date) setDocDate(String(p.doc_date));
+          if (p.start_date) setStartDate(String(p.start_date));
+          if (p.end_date) setEndDate(String(p.end_date));
+          if (p.request_kind) setRequestKind(String(p.request_kind));
+          if (p.material_kind) setMaterialKind(String(p.material_kind));
+          if (p.plan_source) setPlanSource(String(p.plan_source));
+          if (p.expected_outcome !== undefined) setExpectedOutcome(String(p.expected_outcome || ""));
+          if (p.outcome_units !== undefined) setOutcomeUnits(String(p.outcome_units || ""));
+          if (Array.isArray(p.objectives)) setObjectivesText(p.objectives.join("\n"));
+          if (p.sp1_subject !== undefined) setSp1Subject(String(p.sp1_subject || ""));
+          if (p.expense_category === "service" || p.expense_category === "material") setExpenseCategory(p.expense_category);
+          if (p.expense_label !== undefined) setExpenseLabel(String(p.expense_label || ""));
+          if (p.change_flags && typeof p.change_flags === "object") setChangeFlags((prev) => ({ ...prev, ...p.change_flags }));
+          if (p.old_budget !== undefined) setOldBudget(String(p.old_budget || ""));
+          if (p.new_budget !== undefined) setNewBudget(String(p.new_budget || ""));
+          if (p.tor_background !== undefined) setTorBackground(String(p.tor_background || ""));
+          if (p.tor_objective !== undefined) setTorObjective(String(p.tor_objective || ""));
+          if (p.delivery_days !== undefined) setDeliveryDays(Number(p.delivery_days));
+          if (p.requester_name) setRequesterName(String(p.requester_name));
+          if (p.requester_title) setRequesterTitle(String(p.requester_title));
+          if (p.dept_head_name !== undefined) setDeptHeadName(String(p.dept_head_name || ""));
+          if (p.deputy_name !== undefined) setDeputyName(String(p.deputy_name || ""));
+          if (p.deputy_title !== undefined) setDeputyTitle(String(p.deputy_title || ""));
+          if (p.tor_chair_name !== undefined) setTorChairName(String(p.tor_chair_name || ""));
+          if (p.tor_member_1 !== undefined) setTorMember1(String(p.tor_member_1 || ""));
+          if (p.tor_member_2 !== undefined) setTorMember2(String(p.tor_member_2 || ""));
+          if (p.supplies_head_name !== undefined) setSuppliesHeadName(String(p.supplies_head_name || ""));
+          if (p.plan_head_name !== undefined) setPlanHeadName(String(p.plan_head_name || ""));
+          if (p.deputy_plan_name !== undefined) setDeputyPlanName(String(p.deputy_plan_name || ""));
+          if (p.deputy_resource_name !== undefined) setDeputyResourceName(String(p.deputy_resource_name || ""));
+          if (p.purchase_method) setPurchaseMethod(String(p.purchase_method));
+          if (Array.isArray(p.procurement_committee_members)) setProcurementCommitteeText(p.procurement_committee_members.join("\n"));
+          if (Array.isArray(p.committee_members)) setCommitteeText(p.committee_members.join("\n"));
+          if (typeof p.include_urgent_po === "boolean") setIncludeUrgentPo(p.include_urgent_po);
+          if (p.urgent_po_vendor !== undefined) setUrgentVendor(String(p.urgent_po_vendor || ""));
+          if (typeof p.include_material_plan === "boolean") setIncludeMaterialPlan(p.include_material_plan);
+          if (p.course_code !== undefined) setCourseCode(String(p.course_code || ""));
+          if (p.course_name !== undefined) setCourseName(String(p.course_name || ""));
+          if (p.periods_per_week !== undefined) setPeriodsPerWeek(String(p.periods_per_week || ""));
+          if (p.course_standards !== undefined) setCourseStandards(String(p.course_standards || ""));
+          if (p.course_outcome !== undefined) setCourseOutcome(String(p.course_outcome || ""));
+          if (p.course_description !== undefined) setCourseDescription(String(p.course_description || ""));
+          if (Array.isArray(p.course_objectives)) setCourseObjectives(p.course_objectives);
+          if (Array.isArray(p.course_competencies)) setCourseCompetencies(p.course_competencies);
+          if (Array.isArray(p.course_weekly_plan)) setCourseWeeklyPlan(p.course_weekly_plan);
+          if (Array.isArray(p.items) && p.items.length > 0) setItems(p.items);
+          setMsg(`โหลดเอกสาร "${d.subject || d.id}" สำหรับแก้ไขเรียบร้อยแล้ว`);
+        })
+        .catch(() => {});
+    }
+
     return () => {
       window.removeEventListener("cric-user-changed", applyMyProfile);
       window.removeEventListener("cric-profile-updated", applyMyProfile);
@@ -299,7 +366,7 @@ export default function ProcurementBundlePage() {
     }
   }
 
-  async function handleSaveOrSubmit(submitAfterSave: boolean) {
+  async function handleSaveOrSubmit(submitAfterSave: boolean, asNew = false) {
     if (!projectName.trim()) {
       const m = "กรุณาระบุชื่อโครงการก่อนบันทึก";
       setMsg(m);
@@ -314,7 +381,7 @@ export default function ProcurementBundlePage() {
         buildPayload(),
         divCode,
         `ชุดจัดซื้อวัสดุฝึก: ${projectName}`,
-        savedDocId || undefined
+        asNew ? undefined : savedDocId || undefined
       );
       setSavedDocId(saveRes.document.id);
       setRenderResult(saveRes.render);
@@ -325,13 +392,39 @@ export default function ProcurementBundlePage() {
         setMsg(`ส่งชุด สผ. "${projectName}" เข้าคิวตรวจร่าง & ลงนาม (/approvals) เรียบร้อยแล้ว`);
         toastSuccess("ส่งตรวจและลงนามเรียบร้อย", projectName);
       } else {
-        setMsg(`บันทึกชุด สผ. "${projectName}" ลงระบบเรียบร้อยแล้ว`);
-        toastSuccess("บันทึกร่างชุด สผ. แล้ว", projectName);
+        setMsg(
+          asNew
+            ? `บันทึกชุด สผ. "${projectName}" เป็นฉบับใหม่เรียบร้อยแล้ว`
+            : `บันทึกชุด สผ. "${projectName}" ลงระบบเรียบร้อยแล้ว`
+        );
+        toastSuccess(asNew ? "บันทึกเป็นฉบับใหม่แล้ว" : savedDocId ? "บันทึกทับฉบับเดิมแล้ว" : "บันทึกร่างชุด สผ. แล้ว", projectName);
       }
     } catch (err) {
       const m = err instanceof Error ? err.message : "บันทึก/ส่งเอกสารไม่สำเร็จ";
       setMsg(m);
       toastError("บันทึกหรือส่งเอกสารไม่สำเร็จ", m);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveToProfileVault() {
+    const targetFilename = renderResult?.zip_filename || activeFile?.filename;
+    if (!targetFilename) {
+      toastInfo("ยังไม่มีไฟล์สำหรับบันทึก", "กรุณากด 'สร้างชุดเอกสารและพรีวิว' หรือ 'บันทึกร่าง' ก่อนบันทึกเข้าคลังโปรไฟล์");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.saveRenderedToProfileVault({
+        filename: targetFilename,
+        title: projectName ? `ชุดจัดซื้อวัสดุฝึก: ${projectName}` : "ชุดเอกสาร สผ.",
+        category: "งานจัดซื้อ/พัสดุ",
+        notes: `บันทึกจากหน้าจัดทำชุด สผ. (${docNumber || "ไม่มีเลขที่"})`,
+      });
+      toastSuccess("บันทึกเข้าคลังโปรไฟล์เรียบร้อย", "สามารถเปิดดูหรือดาวน์โหลดได้ที่หน้าโปรไฟล์ของฉัน");
+    } catch (err) {
+      toastError("บันทึกเข้าคลังโปรไฟล์ไม่สำเร็จ", err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
     } finally {
       setBusy(false);
     }
@@ -1046,15 +1139,34 @@ export default function ProcurementBundlePage() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => handleSaveOrSubmit(false)}
+                  onClick={() => handleSaveOrSubmit(false, false)}
                   className="rounded-md border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
                 >
-                  บันทึกร่าง
+                  {savedDocId ? "บันทึกทับฉบับเดิม" : "บันทึกร่าง"}
+                </button>
+                {savedDocId && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleSaveOrSubmit(false, true)}
+                    className="rounded-md border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-100"
+                  >
+                    บันทึกเป็นฉบับใหม่
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleSaveToProfileVault}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+                >
+                  <FolderPlus className="h-4 w-4" />
+                  บันทึกเข้าคลังโปรไฟล์
                 </button>
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => handleSaveOrSubmit(true)}
+                  onClick={() => handleSaveOrSubmit(true, false)}
                   className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
                 >
                   <Send className="h-4 w-4" />

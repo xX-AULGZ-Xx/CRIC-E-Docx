@@ -835,3 +835,51 @@ def delete_profile_document(
     db.delete_user_document(doc_id)
     db.add_audit_log(None, owner, "profile_document_deleted", {"doc_id": doc_id})
     return {"ok": True}
+
+
+class SaveRenderedToVaultRequest(BaseModel):
+    filename: str
+    title: str = ""
+    category: str = "เอกสารส่วนตัว"
+    notes: str = ""
+
+
+@router.post("/profile/documents/from-rendered")
+def save_rendered_to_profile_vault(
+    body: SaveRenderedToVaultRequest,
+    x_user_email: str | None = Header(default=None),
+):
+    user = resolve_current_user(x_user_email)
+    owner = _vault_owner_email(user)
+    raw_name = Path(body.filename.strip()).name
+    if not raw_name or "/" in body.filename or "\\" in body.filename or ".." in body.filename:
+        raise HTTPException(status_code=400, detail="ชื่อไฟล์ไม่ถูกต้อง")
+    src = (RENDERED_DIR / raw_name).resolve()
+    if not str(src).startswith(str(RENDERED_DIR.resolve())) or not src.exists():
+        raise HTTPException(status_code=404, detail="ไม่พบไฟล์ที่สร้างไว้บนเซิร์ฟเวอร์")
+
+    ext = src.suffix.lower()
+    if ext not in VAULT_ALLOWED_EXTS and ext != ".zip":
+        raise HTTPException(status_code=400, detail=f"ไม่รองรับการบันทึกไฟล์นามสกุล {ext}")
+
+    USER_VAULT_DIR.mkdir(parents=True, exist_ok=True)
+    storage_name = f"vault_{uuid.uuid4().hex[:14]}{ext}"
+    dst = (USER_VAULT_DIR / storage_name).resolve()
+    data = src.read_bytes()
+    dst.write_bytes(data)
+
+    doc_title = body.title.strip() or src.stem
+    created = db.create_user_document(
+        {
+            "owner_email": owner,
+            "title": doc_title,
+            "category": body.category.strip() or "เอกสารส่วนตัว",
+            "notes": body.notes.strip(),
+            "original_filename": raw_name,
+            "storage_filename": storage_name,
+            "content_type": "application/zip" if ext == ".zip" else _vault_media_type(ext),
+            "file_size": len(data),
+        }
+    )
+    db.add_audit_log(None, owner, "profile_document_saved_from_rendered", {"doc_id": created["id"], "filename": raw_name})
+    return {"document": created}

@@ -776,3 +776,73 @@ def test_profile_document_vault_upload_isolation_and_delete():
     assert dl.status_code == 200 and dl.content == png_bytes
     for d in docs:
         assert client.delete(f"/v1/profile/documents/{d['id']}", headers=user_a).status_code == 200
+
+
+def test_overwrite_document_and_save_rendered_to_profile_vault():
+    user_a = {"X-User-Email": "teacher1@cric.ac.th"}
+    save_res = client.post(
+        "/v1/documents",
+        headers=user_a,
+        json={
+            "doc_type": "memo",
+            "division_code": "ฝว.",
+            "subject": "ทดสอบแก้ไขเอกสารเดิม",
+            "payload": {
+                "type": "memo",
+                "division_code": "ฝว.",
+                "unit_name": "งานพัฒนาหลักสูตร",
+                "subject": "ทดสอบแก้ไขเอกสารเดิม",
+                "to": "ผู้อำนวยการวิทยาลัยการอาชีพเชียงราย",
+                "paragraphs": ["ย่อหน้าทดสอบฉบับที่ 1"],
+                "closing_purpose": "จึงเรียนมาเพื่อโปรดพิจารณา",
+            },
+            "convert_pdf": False,
+        },
+    )
+    assert save_res.status_code == 200, save_res.text
+    saved = save_res.json()["document"]
+    doc_id = saved["id"]
+    docx_filename = save_res.json()["render"]["docx_filename"]
+
+    # Overwrite same document ID
+    overwrite_res = client.post(
+        "/v1/documents",
+        headers=user_a,
+        json={
+            "id": doc_id,
+            "doc_type": "memo",
+            "division_code": "ฝว.",
+            "subject": "ทดสอบแก้ไขเอกสารเดิม (ปรับปรุงแล้ว)",
+            "payload": {
+                "type": "memo",
+                "division_code": "ฝว.",
+                "unit_name": "งานพัฒนาหลักสูตร",
+                "subject": "ทดสอบแก้ไขเอกสารเดิม (ปรับปรุงแล้ว)",
+                "to": "ผู้อำนวยการวิทยาลัยการอาชีพเชียงราย",
+                "paragraphs": ["ย่อหน้าทดสอบฉบับปรับปรุง"],
+                "closing_purpose": "จึงเรียนมาเพื่อโปรดพิจารณา",
+            },
+            "convert_pdf": False,
+        },
+    )
+    assert overwrite_res.status_code == 200, overwrite_res.text
+    assert overwrite_res.json()["document"]["id"] == doc_id
+    assert overwrite_res.json()["document"]["subject"] == "ทดสอบแก้ไขเอกสารเดิม (ปรับปรุงแล้ว)"
+
+    # Save rendered file directly to profile vault
+    vault_res = client.post(
+        "/v1/profile/documents/from-rendered",
+        headers=user_a,
+        json={
+            "filename": docx_filename,
+            "title": "บันทึกจากเอกสารที่สร้างในระบบ",
+            "category": "เอกสารราชการ",
+            "notes": "ทดสอบบันทึกเข้าคลังโปรไฟล์",
+        },
+    )
+    assert vault_res.status_code == 200, vault_res.text
+    vault_doc = vault_res.json()["document"]
+    assert vault_doc["title"] == "บันทึกจากเอกสารที่สร้างในระบบ"
+    assert client.get(f"/v1/profile/documents/{vault_doc['id']}/file", headers=user_a).status_code == 200
+    assert client.delete(f"/v1/profile/documents/{vault_doc['id']}", headers=user_a).status_code == 200
+

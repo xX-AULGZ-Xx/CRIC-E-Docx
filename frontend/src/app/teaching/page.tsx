@@ -10,6 +10,7 @@ import {
   Eye,
   FileCheck2,
   FileText,
+  FolderPlus,
   ImagePlus,
   PenTool,
   Plus,
@@ -392,6 +393,56 @@ export default function TeachingStudioPage() {
     applyMyProfile();
     window.addEventListener("cric-user-changed", handleUserChanged);
     window.addEventListener("cric-profile-updated", applyMyProfile);
+
+    const editId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null;
+    if (editId) {
+      api
+        .getDocument(editId)
+        .then(({ document: d }) => {
+          const p = (typeof d.payload_json === "string" ? JSON.parse(d.payload_json) : d.payload_json || {}) as Record<string, any>;
+          setSavedDocId(d.id);
+          if (p.department_name !== undefined) setNormDept(String(p.department_name || ""));
+          if (p.division_name !== undefined) setNormDivision(String(p.division_name || ""));
+          if (p.doc_number !== undefined) setDocNumber(String(p.doc_number || ""));
+          if (p.instructor_name !== undefined) setNormInstructor(String(p.instructor_name || ""));
+          if (p.instructor_title !== undefined) setNormTitle(String(p.instructor_title || ""));
+          if (p.semester !== undefined) setNormSemester(String(p.semester || ""));
+          if (p.dept_head_name !== undefined) setDeptHeadName(String(p.dept_head_name || ""));
+          if (p.curriculum_head_name !== undefined) setCurriculumHeadName(String(p.curriculum_head_name || ""));
+          if (p.deputy_academic_name !== undefined) setDeputyAcademicName(String(p.deputy_academic_name || ""));
+          if (typeof p.include_instructor_signature === "boolean") setIncludeInstructorSig(p.include_instructor_signature);
+
+          if (d.doc_type === "course_syllabus" || d.doc_type === "lesson_plan") {
+            setTab(d.doc_type === "lesson_plan" ? "lesson_plan" : "syllabus");
+            applyCourseToForm(p as CourseRecord);
+          } else if (d.doc_type === "post_teaching_normal") {
+            setTab("normal_post");
+            if (p.doc_date) setNormDocDate(String(p.doc_date));
+            if (p.week_number !== undefined) setNormWeekNo(Number(p.week_number));
+            if (p.teaching_mode === "online" || p.teaching_mode === "normal") setNormTeachingMode(p.teaching_mode);
+            if (Array.isArray(p.subjects) && p.subjects.length > 0) setNormSubjects(p.subjects);
+          } else if (d.doc_type === "post_teaching_online") {
+            setTab("online_post");
+            if (p.doc_date) setOnlDocDate(String(p.doc_date));
+            if (p.week_number !== undefined) setOnlWeekNo(Number(p.week_number));
+            if (p.date_range_text !== undefined) setOnlDateRange(String(p.date_range_text || ""));
+            if (Array.isArray(p.sessions) && p.sessions.length > 0) setOnlSessions(p.sessions);
+            if (Array.isArray(p.online_sections) && p.online_sections.length > 0) {
+              setOnlSections(
+                p.online_sections.map((s: any) => ({
+                  ...emptyOnlineSection(),
+                  ...s,
+                  topics_text: Array.isArray(s.topics) ? s.topics.join("\n") : s.topics_text || "",
+                  outcomes_text: Array.isArray(s.outcomes) ? s.outcomes.join("\n") : s.outcomes_text || "",
+                }))
+              );
+            }
+          }
+          setMsg(`โหลดเอกสาร "${d.subject || d.id}" สำหรับแก้ไขเรียบร้อยแล้ว`);
+        })
+        .catch(() => {});
+    }
+
     return () => {
       window.removeEventListener("cric-user-changed", handleUserChanged);
       window.removeEventListener("cric-profile-updated", applyMyProfile);
@@ -827,7 +878,7 @@ export default function TeachingStudioPage() {
     }
   }
 
-  async function handleSaveOrSubmit(submitAfterSave: boolean) {
+  async function handleSaveOrSubmit(submitAfterSave: boolean, asNew = false) {
     setBusy(true);
     setMsg("");
     try {
@@ -838,7 +889,7 @@ export default function TeachingStudioPage() {
         payload,
         "ฝว.",
         subject,
-        savedDocId || undefined,
+        asNew ? undefined : savedDocId || undefined,
         shouldConvertPdf
       );
       setSavedDocId(saveRes.document.id);
@@ -852,13 +903,41 @@ export default function TeachingStudioPage() {
         setMsg(`ส่ง "${subject}" เข้าคิวตรวจลงนาม (/approvals) เรียบร้อยแล้ว`);
         toastSuccess("ส่งตรวจและลงนามเรียบร้อย", subject);
       } else {
-        setMsg(`บันทึก "${subject}" ลงระบบเรียบร้อยแล้ว`);
-        toastSuccess("บันทึกร่างเรียบร้อย", subject);
+        setMsg(
+          asNew
+            ? `บันทึก "${subject}" เป็นฉบับใหม่เรียบร้อยแล้ว`
+            : `บันทึก "${subject}" ลงระบบเรียบร้อยแล้ว`
+        );
+        toastSuccess(asNew ? "บันทึกเป็นฉบับใหม่เรียบร้อย" : savedDocId ? "บันทึกทับฉบับเดิมเรียบร้อย" : "บันทึกร่างเรียบร้อย", subject);
       }
     } catch (err) {
       const m = err instanceof Error ? err.message : "บันทึก/ส่งไม่สำเร็จ";
       setMsg(m);
       toastError("บันทึกหรือส่งไม่สำเร็จ", m);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveToProfileVault() {
+    const active = renderResult?.bundle_files?.[activeFileIdx];
+    const targetFilename = active?.filename || renderResult?.zip_filename;
+    if (!targetFilename) {
+      toastInfo("ยังไม่มีไฟล์สำหรับบันทึก", "กรุณากด 'สร้างเอกสารและพรีวิว' หรือ 'บันทึกร่าง' ก่อนบันทึกเข้าคลังโปรไฟล์");
+      return;
+    }
+    const { subject } = buildTeachingRequest();
+    setBusy(true);
+    try {
+      await api.saveRenderedToProfileVault({
+        filename: targetFilename,
+        title: subject || "เอกสารการสอน",
+        category: "งานสอน/หลักสูตร",
+        notes: "บันทึกจากหน้างานสอนและบันทึกหลังสอน",
+      });
+      toastSuccess("บันทึกเข้าคลังโปรไฟล์เรียบร้อย", "สามารถเปิดดูหรือดาวน์โหลดได้ที่หน้าโปรไฟล์ของฉัน");
+    } catch (err) {
+      toastError("บันทึกเข้าคลังโปรไฟล์ไม่สำเร็จ", err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
     } finally {
       setBusy(false);
     }
@@ -1886,15 +1965,34 @@ export default function TeachingStudioPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => handleSaveOrSubmit(false)}
+                onClick={() => handleSaveOrSubmit(false, false)}
                 className="rounded-md border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
               >
-                บันทึกร่าง
+                {savedDocId ? "บันทึกทับฉบับเดิม" : "บันทึกร่าง"}
+              </button>
+              {savedDocId && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleSaveOrSubmit(false, true)}
+                  className="rounded-md border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-100"
+                >
+                  บันทึกเป็นฉบับใหม่
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSaveToProfileVault}
+                className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+              >
+                <FolderPlus className="h-4 w-4" />
+                บันทึกเข้าคลังโปรไฟล์
               </button>
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => handleSaveOrSubmit(true)}
+                onClick={() => handleSaveOrSubmit(true, false)}
                 className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
               >
                 <Send className="h-4 w-4" />

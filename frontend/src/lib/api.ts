@@ -1169,6 +1169,11 @@ export const api = {
   },
   deleteProfileDocument: (docId: string) =>
     apiFetch<{ ok: boolean }>(`/v1/profile/documents/${encodeURIComponent(docId)}`, { method: "DELETE" }),
+  saveRenderedToProfileVault: (body: { filename: string; title?: string; category?: string; notes?: string }) =>
+    apiFetch<{ document: UserVaultDocumentRecord }>("/v1/profile/documents/from-rendered", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   submitBundle: (docId: string, reviewerEmail: string | null, approverEmail: string) =>
     apiFetch<{ document: DocumentRecord }>(`/v1/bundles/${docId}/submit`, {
       method: "POST",

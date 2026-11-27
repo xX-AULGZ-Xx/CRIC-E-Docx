@@ -6,7 +6,9 @@ import {
   CheckCircle2,
   Eye,
   FileCheck2,
+  FolderPlus,
   Plus,
+  Save,
   Send,
   Sparkles,
   Trash2,
@@ -144,6 +146,69 @@ export default function DraftStudioPage() {
       const t = sp.get("type") as DocType | null;
       if (t && DOC_TYPES.some((item) => item.id === t)) {
         setDocType(t);
+      }
+      const editId = sp.get("id");
+      if (editId) {
+        api
+          .getDocument(editId)
+          .then(({ document: d }) => {
+            const p = (d.payload_json || {}) as Record<string, unknown>;
+            const loadedType = ((p.type as string) || d.doc_type) as DocType;
+            if (loadedType && DOC_TYPES.some((item) => item.id === loadedType)) {
+              setDocType(loadedType);
+            }
+            setSavedDocId(d.id);
+            if (p.font_family === "TH Sarabun New" || p.font_family === "TH SarabunIT๙") {
+              setFontFamily(p.font_family);
+            }
+            if (typeof p.is_circular === "boolean") setIsCircular(p.is_circular);
+            if (typeof p.speed === "string") setSpeed(p.speed);
+            if (typeof p.secrecy === "string") setSecrecy(p.secrecy);
+            if (typeof p.division_code === "string" && p.division_code) setDivisionCode(p.division_code);
+            if (typeof p.unit_name === "string") setUnitName(p.unit_name);
+            const loadedNo = (p.doc_number as string) || (p.order_number as string) || d.doc_number || "";
+            setDocNumber(loadedNo);
+            const loadedDate = (p.date as string) || (p.order_date as string) || (p.announce_date as string) || "";
+            if (loadedDate) setDateStr(loadedDate);
+            if (typeof p.subject === "string") setSubject(p.subject);
+            else if (d.subject) setSubject(d.subject);
+            if (typeof p.to === "string") setToField(p.to);
+            if (typeof p.reference === "string") setReference(p.reference);
+            if (Array.isArray(p.attachments)) setAttachmentsText(p.attachments.join("\n"));
+            if (Array.isArray(p.paragraphs)) setBodyText(p.paragraphs.join("\n\n"));
+            if (typeof p.closing_purpose === "string") setClosingPurpose(p.closing_purpose);
+            else if (typeof p.closing_line === "string") setClosingPurpose(p.closing_line);
+            if (typeof p.effective_line === "string") setEffectiveLine(p.effective_line);
+            if (Array.isArray(p.committees)) setOrderCommittees(p.committees as OrderCommittee[]);
+            if (Array.isArray(p.signers) && p.signers.length > 0) {
+              const s0 = p.signers[0] as { name?: string; title?: string };
+              if (s0?.name) setSigner1Name(s0.name);
+              if (s0?.title) setSigner1Title(s0.title);
+              if (p.signers.length > 1) {
+                const s1 = p.signers[1] as { name?: string; title?: string };
+                setSigner2Name(s1?.name || "");
+                setSigner2Title(s1?.title || "");
+              } else {
+                setSigner2Name("");
+                setSigner2Title("");
+              }
+            }
+            if (typeof p.meeting_title === "string") setMeetingTitle(p.meeting_title);
+            if (typeof p.session === "string") setSessionNo(p.session);
+            if (typeof p.time === "string") setMeetingTime(p.time);
+            if (typeof p.location === "string") setLocation(p.location);
+            if (Array.isArray(p.attendees)) setAttendeesText(p.attendees.join("\n"));
+            if (Array.isArray(p.agenda_1)) setAgenda1Text(p.agenda_1.join("\n"));
+            if (typeof p.agenda_2 === "string") setAgenda2Text(p.agenda_2);
+            if (Array.isArray(p.agenda_3)) setAgenda3Text(p.agenda_3.join("\n"));
+            if (Array.isArray(p.agenda_4)) setAgenda4Text(p.agenda_4.join("\n"));
+            if (Array.isArray(p.agenda_5)) setAgenda5Text(p.agenda_5.join("\n"));
+            if (typeof p.end_time === "string") setEndTime(p.end_time);
+            setStatusMsg(`เปิดเอกสาร "${d.subject || d.id.slice(0, 8)}" เพื่อแก้ไขเรียบร้อย`);
+          })
+          .catch(() => {
+            toastError("ไม่พบเอกสารที่ระบุ", "อาจถูกลบหรือไม่มีสิทธิ์เข้าถึง");
+          });
       }
     } catch {
       // ignore
@@ -424,11 +489,12 @@ export default function DraftStudioPage() {
     }
   }
 
-  async function handleSaveAndSubmit(submit: boolean) {
+  async function handleSaveAndSubmit(submit: boolean, asNew = false) {
     setBusy(true);
     setStatusMsg("");
     try {
-      const saved = await api.saveDocument(buildPayload(), savedDocId || undefined);
+      const targetId = asNew ? undefined : savedDocId || undefined;
+      const saved = await api.saveDocument(buildPayload(), targetId);
       setSavedDocId(saved.document.id);
       setRenderResult(saved.render);
       setIssues(saved.render.validation);
@@ -439,14 +505,39 @@ export default function DraftStudioPage() {
         setStatusMsg(msgText);
         toastSuccess("ส่งตรวจและลงนามเรียบร้อย", `รหัสเอกสาร ${saved.document.id.slice(0, 8)}`);
       } else {
-        const msgText = `บันทึกร่างเอกสารเรียบร้อยแล้ว (ID: ${saved.document.id.slice(0, 8)})`;
+        const msgText = asNew
+          ? `บันทึกเป็นฉบับใหม่เรียบร้อยแล้ว (ID: ${saved.document.id.slice(0, 8)})`
+          : `บันทึกเอกสารเรียบร้อยแล้ว (ID: ${saved.document.id.slice(0, 8)})`;
         setStatusMsg(msgText);
-        toastSuccess("บันทึกร่างเรียบร้อย", `รหัสเอกสาร ${saved.document.id.slice(0, 8)}`);
+        toastSuccess(asNew ? "บันทึกเป็นฉบับใหม่เรียบร้อย" : "บันทึกเอกสารเรียบร้อย", `รหัสเอกสาร ${saved.document.id.slice(0, 8)}`);
       }
     } catch (err) {
       const errText = err instanceof Error ? err.message : "บันทึกเอกสารไม่สำเร็จ";
       setStatusMsg(errText);
       toastError("บันทึกเอกสารไม่สำเร็จ", errText);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveToProfileVault() {
+    const filename = renderResult?.pdf_filename || renderResult?.docx_filename;
+    if (!filename) {
+      toastInfo("ยังไม่มีไฟล์เอกสาร", "กรุณากดตรวจทานและอัปเดตตัวอย่างก่อน");
+      return;
+    }
+    setBusy(true);
+    try {
+      const cat = docType === "order" || docType === "announcement" ? "คำสั่ง/ประกาศ" : "เอกสารส่วนตัว";
+      await api.saveRenderedToProfileVault({
+        filename,
+        title: subject || meetingTitle || "เอกสารราชการ",
+        category: cat,
+        notes: docNumber ? `เลขที่ ${docNumber}` : "",
+      });
+      toastSuccess("บันทึกเข้าคลังโปรไฟล์เรียบร้อย", "ดูได้ที่หน้าโปรไฟล์ (/profile)");
+    } catch (err) {
+      toastError("บันทึกเข้าคลังโปรไฟล์ไม่สำเร็จ", err instanceof Error ? err.message : "");
     } finally {
       setBusy(false);
     }
@@ -1225,15 +1316,37 @@ export default function DraftStudioPage() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => handleSaveAndSubmit(false)}
+                    onClick={() => handleSaveAndSubmit(false, false)}
                     className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-4 py-2 text-sm font-semibold text-[#0F172A] hover:bg-slate-50 disabled:opacity-50"
                   >
-                    บันทึกร่าง
+                    <Save className="h-4 w-4" />
+                    {savedDocId ? "บันทึกทับฉบับเดิม" : "บันทึกร่าง"}
                   </button>
+                  {savedDocId && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSaveAndSubmit(false, true)}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm font-semibold text-[#334155] hover:bg-slate-100 disabled:opacity-50"
+                    >
+                      บันทึกเป็นฉบับใหม่
+                    </button>
+                  )}
+                  {(renderResult?.pdf_filename || renderResult?.docx_filename) && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleSaveToProfileVault}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-sky-300 bg-sky-50 px-3.5 py-2 text-sm font-semibold text-sky-900 hover:bg-sky-100 disabled:opacity-50"
+                    >
+                      <FolderPlus className="h-4 w-4" />
+                      บันทึกเข้าคลังโปรไฟล์
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => handleSaveAndSubmit(true)}
+                    onClick={() => handleSaveAndSubmit(true, false)}
                     className="inline-flex items-center gap-1.5 rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                   >
                     <Send className="h-4 w-4" />
