@@ -189,6 +189,7 @@ async def upload_teaching_photo(file: UploadFile = File(...), x_user_email: str 
 
 
 class DivisionFormRequest(BaseModel):
+    id: str | None = None
     form_type: str
     payload: dict[str, Any] = {}
     convert_pdf: bool = True
@@ -246,7 +247,14 @@ def save_division_form_document(req: DivisionFormRequest, x_user_email: str | No
     if req.form_type not in FORM_TITLES:
         raise HTTPException(status_code=400, detail=f"ไม่รองรับแบบฟอร์มประเภท {req.form_type}")
     org_profile = get_effective_org_profile()
-    doc_id = uuid.uuid4().hex[:12]
+    user_email = str(user.get("email") or user.get("username") or "user")
+    doc_id = str(uuid.uuid4())
+    if req.id:
+        existing = db.get_document(req.id)
+        if existing:
+            if existing.get("created_by") != user_email and user.get("role") not in ("admin", "saraban_admin", "director"):
+                raise HTTPException(status_code=403, detail="ไม่มีสิทธิ์แก้ไขเอกสารฉบับนี้")
+            doc_id = existing["id"]
     enriched = _attach_instructor_signature(req.payload, user)
     res = generate_division_form(req.form_type, enriched, RENDERED_DIR, f"doc_{doc_id}", org_profile, convert_pdf=req.convert_pdf)
     fmt = _format_form_render_response(res)
@@ -321,7 +329,7 @@ def render_qa_tool_preview(code: str, req: QaToolRenderRequest, x_user_email: st
 def save_qa_tool_document(code: str, req: QaToolRenderRequest, x_user_email: str | None = Header(default=None)):
     user = resolve_current_user(x_user_email)
     org_profile = get_effective_org_profile()
-    doc_id = uuid.uuid4().hex[:12]
+    doc_id = str(uuid.uuid4())
     enriched = _attach_instructor_signature(req.payload, user)
     try:
         res = render_qa_tool(code, enriched, RENDERED_DIR, f"doc_{doc_id}", org_profile, convert_pdf=req.convert_pdf)

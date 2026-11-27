@@ -889,3 +889,62 @@ def test_post_teaching_weekly_and_online_unlimited_photos():
     sheet_txt = "\n".join(p.text for p in d_sheet.paragraphs)
     assert "ภาพถ่ายหลักฐานการสอนออนไลน์ (3 ภาพ)" in sheet_txt
     assert len(d_sheet.inline_shapes) >= 3
+
+
+def test_division_form_overwrite_and_save_to_vault():
+    user_h = {"X-User-Email": "teacher1@cric.ac.th"}
+    r1 = client.post(
+        "/v1/bundles/forms/save",
+        headers=user_h,
+        json={
+            "form_type": "vehicle_request",
+            "division_code": "ฝบ.",
+            "subject": "ขออนุญาตใช้รถราชการ (ฉบับที่ 1)",
+            "convert_pdf": False,
+            "payload": {
+                "purpose": "ไปราชการประชุมวิชาการ",
+                "destination": "เชียงใหม่",
+                "requester_name": "ครูทดสอบ",
+            },
+        },
+    )
+    assert r1.status_code == 200, r1.text
+    doc_id = r1.json()["document"]["id"]
+    docx_filename = r1.json()["render"]["docx_filename"]
+
+    # Overwrite same document ID
+    r2 = client.post(
+        "/v1/bundles/forms/save",
+        headers=user_h,
+        json={
+            "id": doc_id,
+            "form_type": "vehicle_request",
+            "division_code": "ฝบ.",
+            "subject": "ขออนุญาตใช้รถราชการ (แก้ไขทับฉบับเดิม)",
+            "convert_pdf": False,
+            "payload": {
+                "purpose": "ไปราชการประชุมวิชาการ (ปรับปรุง)",
+                "destination": "ลำปาง",
+                "requester_name": "ครูทดสอบ",
+            },
+        },
+    )
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["document"]["id"] == doc_id
+    assert r2.json()["document"]["subject"] == "ขออนุญาตใช้รถราชการ (แก้ไขทับฉบับเดิม)"
+
+    # Save rendered division form directly to profile vault
+    v = client.post(
+        "/v1/profile/documents/from-rendered",
+        headers=user_h,
+        json={
+            "filename": docx_filename,
+            "title": "ขออนุญาตใช้รถราชการ",
+            "category": "ฝ่ายบริหารทรัพยากร",
+            "notes": "ทดสอบบันทึกเข้าคลังโปรไฟล์",
+        },
+    )
+    assert v.status_code == 200, v.text
+    v_id = v.json()["document"]["id"]
+    assert client.delete(f"/v1/profile/documents/{v_id}", headers=user_h).status_code == 200
+

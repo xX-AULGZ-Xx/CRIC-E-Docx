@@ -1008,10 +1008,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ form_type: formType, payload, convert_pdf: convertPdf, preview_key: previewKey || null }),
     }),
-  saveDivisionForm: (formType: string, divisionCode: string, subject: string, payload: Record<string, unknown>, convertPdf = true) =>
-    apiFetch<{ document: DocumentRecord; render: { docx_url: string; pdf_url: string | null; page_image_urls: string[] } }>("/v1/bundles/forms/save", {
+  saveDivisionForm: (
+    formType: string,
+    divisionCode: string,
+    subject: string,
+    payload: Record<string, unknown>,
+    convertPdf = true,
+    id?: string
+  ) =>
+    apiFetch<{
+      document: DocumentRecord;
+      render: { docx_filename?: string; docx_url: string; pdf_filename?: string | null; pdf_url: string | null; page_image_urls: string[] };
+    }>("/v1/bundles/forms/save", {
       method: "POST",
-      body: JSON.stringify({ form_type: formType, division_code: divisionCode, subject, payload, convert_pdf: convertPdf }),
+      body: JSON.stringify({ id: id || null, form_type: formType, division_code: divisionCode, subject, payload, convert_pdf: convertPdf }),
     }),
   listQaTools: () =>
     apiFetch<{

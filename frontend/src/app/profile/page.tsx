@@ -36,6 +36,7 @@ import {
   UserVaultDocumentRecord,
 } from "@/lib/api";
 import { UserAvatar } from "@/components/UserAvatar";
+import { DIVISION_FORM_META } from "@/lib/divisionDocuments";
 import { ROLE_CONFIG } from "@/lib/personnelConstants";
 import { toastError, toastSuccess } from "@/lib/swal";
 
@@ -408,7 +409,9 @@ export default function UserDocumentHubPage() {
                       ? `/procurement?id=${encodeURIComponent(doc.id)}`
                       : ["course_syllabus", "lesson_plan", "post_teaching_normal", "post_teaching_online"].includes(doc.doc_type)
                         ? `/teaching?id=${encodeURIComponent(doc.id)}`
-                        : `/draft?id=${encodeURIComponent(doc.id)}`;
+                        : doc.doc_type in DIVISION_FORM_META
+                          ? `/forms/${doc.doc_type}?id=${encodeURIComponent(doc.id)}`
+                          : `/draft?id=${encodeURIComponent(doc.id)}`;
                 return (
                   <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs hover:bg-slate-50/70">
                     <div className="min-w-0 flex-1 space-y-1">

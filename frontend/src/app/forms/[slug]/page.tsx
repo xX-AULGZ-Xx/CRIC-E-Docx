@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Download, Eye, FileCheck2, ImagePlus, Loader2, Plus, Send, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Eye, FileCheck2, FolderPlus, ImagePlus, Loader2, Plus, Send, Trash2 } from "lucide-react";
 import { DocumentPreviewPanel } from "@/components/DocumentPreviewPanel";
 import { NumericInput } from "@/components/NumericInput";
 import { ResponsivePreviewModal } from "@/components/ResponsivePreviewModal";
 import { api, API_BASE, UserProfile } from "@/lib/api";
 import { DIVISION_FORM_META, DivisionFormSlug } from "@/lib/divisionDocuments";
-import { toastError, toastSuccess } from "@/lib/swal";
+import { toastError, toastInfo, toastSuccess } from "@/lib/swal";
 
 function isValidSlug(s: string): s is DivisionFormSlug {
   return s in DIVISION_FORM_META;
@@ -113,8 +113,9 @@ export default function DivisionDynamicFormPage() {
   const previewKeyRef = useRef(Math.random().toString(36).slice(2, 10));
   const [busy, setBusy] = useState(false);
   const [renderResult, setRenderResult] = useState<{
-    docx_filename: string;
+    docx_filename?: string;
     docx_url: string;
+    pdf_filename?: string | null;
     pdf_url: string | null;
     page_image_urls: string[];
   } | null>(null);
@@ -143,7 +144,95 @@ export default function DivisionDynamicFormPage() {
       );
       if (depRes?.full_name) setRepairDeputyName(depRes.full_name);
     });
-  }, []);
+
+    const editId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null;
+    if (editId) {
+      api
+        .getDocument(editId)
+        .then(({ document: d }) => {
+          const p = (typeof d.payload_json === "string" ? JSON.parse(d.payload_json) : d.payload_json || {}) as Record<string, any>;
+          setSavedDocId(d.id);
+          if (p.doc_number !== undefined) setDocNumber(String(p.doc_number || ""));
+          if (p.doc_date) setDocDate(String(p.doc_date));
+          if (p.department_name !== undefined) setDepartmentName(String(p.department_name || ""));
+          if (p.requester_name !== undefined) setRequesterName(String(p.requester_name || ""));
+          if (p.requester_title !== undefined) setRequesterTitle(String(p.requester_title || ""));
+          if (p.dept_head_name !== undefined) setDeptHeadName(String(p.dept_head_name || ""));
+
+          if (slug === "vehicle_request") {
+            if (p.purpose !== undefined) setPurpose(String(p.purpose || ""));
+            if (p.destination !== undefined) setDestination(String(p.destination || ""));
+            if (p.travel_date) setTravelDate(String(p.travel_date));
+            if (p.time_start !== undefined) setTimeStart(String(p.time_start || ""));
+            if (p.time_end !== undefined) setTimeEnd(String(p.time_end || ""));
+            if (p.vehicle_type !== undefined) setVehicleType(String(p.vehicle_type || ""));
+            if (p.license_plate !== undefined) setLicensePlate(String(p.license_plate || ""));
+            if (p.driver_name !== undefined) setDriverName(String(p.driver_name || ""));
+            if (Array.isArray(p.passengers) && p.passengers.length > 0) setPassengers(p.passengers);
+          } else if (slug === "official_travel") {
+            if (p.subject !== undefined) setSubject(String(p.subject || ""));
+            if (p.destination !== undefined) setDestination(String(p.destination || ""));
+            if (p.start_date) setStartDate(String(p.start_date));
+            if (p.end_date) setEndDate(String(p.end_date));
+            if (p.vehicle !== undefined) setVehicle(String(p.vehicle || ""));
+            if (p.allowance_amount !== undefined) setAllowanceAmount(Number(p.allowance_amount));
+            if (p.lodging_amount !== undefined) setLodgingAmount(Number(p.lodging_amount));
+            if (p.transport_amount !== undefined) setTransportAmount(Number(p.transport_amount));
+            if (p.other_amount !== undefined) setOtherAmount(Number(p.other_amount));
+            if (Array.isArray(p.travelers) && p.travelers.length > 0) setTravelers(p.travelers);
+          } else if (slug === "repair_request") {
+            if (p.division_name !== undefined) setRepairDivisionName(String(p.division_name || ""));
+            if (Array.isArray(p.categories)) setRepairCategories(p.categories);
+            if (p.other_category_text !== undefined) setRepairOtherCategory(String(p.other_category_text || ""));
+            if (p.deputy_resource_name !== undefined) setRepairDeputyName(String(p.deputy_resource_name || ""));
+            if (Array.isArray(p.items) && p.items.length > 0) setRepairItems(p.items);
+            if (Array.isArray(p.photos)) setRepairPhotos(p.photos);
+            if (typeof p.include_photo_page === "boolean") setRepairIncludePhotoPage(p.include_photo_page);
+          } else if (slug === "overload_teaching") {
+            if (p.semester !== undefined) setSemester(String(p.semester || ""));
+            if (p.month_label !== undefined) setMonthLabel(String(p.month_label || ""));
+            if (p.base_load_hours !== undefined) setBaseLoadHours(Number(p.base_load_hours));
+            if (Array.isArray(p.courses) && p.courses.length > 0) setOverloadCourses(p.courses);
+          } else if (slug === "internship_supervision") {
+            if (p.semester !== undefined) setSemester(String(p.semester || ""));
+            if (p.company_name !== undefined) setCompanyName(String(p.company_name || ""));
+            if (p.company_address !== undefined) setCompanyAddress(String(p.company_address || ""));
+            if (p.mentor_name !== undefined) setMentorName(String(p.mentor_name || ""));
+            if (p.visit_date) setVisitDate(String(p.visit_date));
+            if (p.supervision_summary !== undefined) setSupervisionSummary(String(p.supervision_summary || ""));
+            if (p.suggestions !== undefined) setSuggestions(String(p.suggestions || ""));
+            if (Array.isArray(p.students) && p.students.length > 0) setInternStudents(p.students);
+          } else if (slug === "home_visit") {
+            if (p.student_name !== undefined) setStudentName(String(p.student_name || ""));
+            if (p.student_id !== undefined) setStudentId(String(p.student_id || ""));
+            if (p.student_group !== undefined) setStudentGroup(String(p.student_group || ""));
+            if (p.guardian_name !== undefined) setGuardianName(String(p.guardian_name || ""));
+            if (p.guardian_phone !== undefined) setGuardianPhone(String(p.guardian_phone || ""));
+            if (p.home_address !== undefined) setHomeAddress(String(p.home_address || ""));
+            if (p.visit_date) setVisitDate(String(p.visit_date));
+            if (p.living_condition !== undefined) setLivingCondition(String(p.living_condition || ""));
+            if (p.behavior_note !== undefined) setBehaviorNote(String(p.behavior_note || ""));
+            if (p.support_plan !== undefined) setSupportPlan(String(p.support_plan || ""));
+          } else if (slug === "project_summary") {
+            if (p.project_name !== undefined) setProjectName(String(p.project_name || ""));
+            if (p.project_code !== undefined) setProjectCode(String(p.project_code || ""));
+            if (p.budget_year_be !== undefined) setBudgetYearBe(Number(p.budget_year_be));
+            if (p.budget_allocated !== undefined) setBudgetAllocated(Number(p.budget_allocated));
+            if (p.budget_spent !== undefined) setBudgetSpent(Number(p.budget_spent));
+            if (Array.isArray(p.kpis) && p.kpis.length > 0) setKpis(p.kpis);
+            if (p.summary_note !== undefined) setSummaryNote(String(p.summary_note || ""));
+            if (p.problems_note !== undefined) setProblemsNote(String(p.problems_note || ""));
+          } else if (slug === "single_plan_summary") {
+            if (p.plan_name !== undefined) setPlanName(String(p.plan_name || ""));
+            if (p.budget_year_be !== undefined) setBudgetYearBe(Number(p.budget_year_be));
+            if (Array.isArray(p.activities) && p.activities.length > 0) setPlanActivities(p.activities);
+            if (p.summary_note !== undefined) setSummaryNote(String(p.summary_note || ""));
+          }
+          toastSuccess(`โหลดเอกสาร "${d.subject || meta?.title || d.id}" สำหรับแก้ไขเรียบร้อย`);
+        })
+        .catch(() => {});
+    }
+  }, [slug]);
 
   const overloadTotal = useMemo(
     () => overloadCourses.reduce((acc, c) => acc + Number(c.extra_hours || 0) * Number(c.rate_per_hour || 0), 0),
@@ -275,15 +364,52 @@ export default function DivisionDynamicFormPage() {
     }
   }
 
-  async function handleSaveDraft() {
+  async function handleSaveDraft(asNew = false) {
     if (!valid || !meta) return;
     setBusy(true);
     try {
-      const res = await api.saveDivisionForm(slug, meta.divisionCode, subject || projectName || planName || meta.title, buildPayload(), true);
+      const docTitle = subject || projectName || planName || purpose || meta.title;
+      const res = await api.saveDivisionForm(
+        slug,
+        meta.divisionCode,
+        docTitle,
+        buildPayload(),
+        true,
+        asNew ? undefined : savedDocId || undefined
+      );
       setSavedDocId(res.document.id);
-      toastSuccess("บันทึกร่างเอกสารแล้ว", "สามารถส่งตรวจ/ลงนาม หรือดูได้ที่ศูนย์รวมเอกสารของฉัน");
+      setRenderResult(res.render);
+      setPreviewVersion((v) => v + 1);
+      toastSuccess(
+        asNew ? "บันทึกเป็นฉบับใหม่แล้ว" : savedDocId ? "บันทึกทับฉบับเดิมแล้ว" : "บันทึกร่างเอกสารแล้ว",
+        "สามารถส่งตรวจ/ลงนาม หรือดูได้ที่ศูนย์รวมเอกสารของฉัน"
+      );
     } catch (e: unknown) {
       toastError("บันทึกไม่สำเร็จ", e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveToProfileVault() {
+    if (!valid || !meta) return;
+    const targetFilename = renderResult?.pdf_filename || renderResult?.docx_filename;
+    if (!targetFilename) {
+      toastInfo("ยังไม่มีไฟล์สำหรับบันทึก", "กรุณากด 'สร้างเอกสารและพรีวิว' หรือ 'บันทึกร่าง' ก่อนบันทึกเข้าคลังโปรไฟล์");
+      return;
+    }
+    setBusy(true);
+    try {
+      const docTitle = subject || projectName || planName || purpose || meta.title;
+      await api.saveRenderedToProfileVault({
+        filename: targetFilename,
+        title: docTitle,
+        category: meta.divisionName || "เอกสารราชการ",
+        notes: `บันทึกจาก${meta.title}${docNumber ? ` (${docNumber})` : ""}`,
+      });
+      toastSuccess("บันทึกเข้าคลังโปรไฟล์เรียบร้อย", "สามารถเปิดดูหรือดาวน์โหลดได้ที่หน้าโปรไฟล์ของฉัน");
+    } catch (e: unknown) {
+      toastError("บันทึกเข้าคลังโปรไฟล์ไม่สำเร็จ", e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
     } finally {
       setBusy(false);
     }
@@ -972,11 +1098,31 @@ export default function DivisionDynamicFormPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleSaveDraft}
+                onClick={() => handleSaveDraft(false)}
                 className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3.5 py-2 font-semibold text-[#0F172A] hover:bg-slate-50 disabled:opacity-50"
               >
                 <FileCheck2 className="h-4 w-4" />
-                <span>บันทึกร่าง</span>
+                <span>{savedDocId ? "บันทึกทับฉบับเดิม" : "บันทึกร่าง"}</span>
+              </button>
+              {savedDocId && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleSaveDraft(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-3.5 py-2 font-semibold text-[#1E3A8A] hover:bg-blue-100 disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>บันทึกเป็นฉบับใหม่</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSaveToProfileVault}
+                className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-3.5 py-2 font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+              >
+                <FolderPlus className="h-4 w-4" />
+                <span>บันทึกเข้าคลังโปรไฟล์</span>
               </button>
               <button
                 type="button"
