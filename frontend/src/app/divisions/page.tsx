@@ -11,6 +11,7 @@ import {
   Globe,
   GraduationCap,
   HeartHandshake,
+  Settings2,
   Target,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -34,12 +35,22 @@ export default function DivisionsHubPage() {
   const [extLinks, setExtLinks] = useState<Partial<Record<DivisionExternalLinkKey, string>>>({
     project_system_url: "https://plan.cric.ac.th",
   });
+  const [editableDivisions, setEditableDivisions] = useState<string[]>([]);
 
   useEffect(() => {
-    api
-      .getDivisionLinks()
-      .then((res) => setExtLinks(res.links || {}))
-      .catch(() => {});
+    const load = () => {
+      api
+        .getDivisionLinks()
+        .then((res) => setExtLinks(res.links || {}))
+        .catch(() => {});
+      api
+        .getDivisionMaster()
+        .then((res) => setEditableDivisions(res.editable_divisions || []))
+        .catch(() => setEditableDivisions([]));
+    };
+    load();
+    window.addEventListener("cric-user-changed", load);
+    return () => window.removeEventListener("cric-user-changed", load);
   }, []);
 
   return (
@@ -91,13 +102,24 @@ export default function DivisionsHubPage() {
                     <p className="mt-0.5 text-[11px] text-[#64748B]">{div.description}</p>
                   </div>
                 </div>
-                <Link
-                  href={`/approvals?division=${encodeURIComponent(div.code)}`}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF]"
-                >
-                  <span>ตรวจเอกสารฝ่ายนี้</span>
-                  <ArrowRight className="h-3 w-3" />
-                </Link>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {editableDivisions.includes(div.code) && (
+                    <Link
+                      href={`/divisions/manage?div=${encodeURIComponent(div.code)}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100"
+                    >
+                      <Settings2 className="h-3 w-3" />
+                      <span>จัดการข้อมูลฝ่าย</span>
+                    </Link>
+                  )}
+                  <Link
+                    href={`/approvals?division=${encodeURIComponent(div.code)}`}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF]"
+                  >
+                    <span>ตรวจเอกสารฝ่ายนี้</span>
+                    <ArrowRight className="h-3 w-3" />
+                  </Link>
+                </div>
               </div>
 
               <div className="divide-y divide-[#E2E8F0]">

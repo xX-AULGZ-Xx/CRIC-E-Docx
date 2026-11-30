@@ -1039,3 +1039,52 @@ def test_overload_teaching_weekly_and_cover_sheet():
     assert "โปรแกรมมัลติมีเดีย" in txt
 
 
+def test_division_master_rbac_and_crud():
+    teacher_h = {"X-User-Email": "teacher1@cric.ac.th"}
+    deputy_fb_h = {"X-User-Email": "orawan@cric.ac.th"}
+    admin_h = {"X-User-Email": "saraban@cric.ac.th"}
+
+    # Regular teacher can read master data, but editable_divisions does not include ฝบ.
+    r_get = client.get("/v1/bundles/division-master", headers=teacher_h)
+    assert r_get.status_code == 200, r_get.text
+    assert "ฝบ." in r_get.json()["data"]
+    assert "ฝบ." not in r_get.json()["editable_divisions"]
+
+    # Regular teacher gets 403 on PUT
+    r_forbid = client.put(
+        "/v1/bundles/division-master/ฝบ.",
+        headers=teacher_h,
+        json={"vehicles": [{"id": "v1", "vehicle_type": "รถตู้", "license_plate": "กข 999", "driver_name": "นาย ก", "active": True}]},
+    )
+    assert r_forbid.status_code == 403
+
+    # Deputy in ฝบ. (orawan@cric.ac.th) CAN edit ฝบ. but gets 403 on ฝว.
+    r_ok = client.put(
+        "/v1/bundles/division-master/ฝบ.",
+        headers=deputy_fb_h,
+        json={
+            "vehicles": [
+                {"id": "v-test", "vehicle_type": "รถตู้ทดสอบ", "license_plate": "นข 8888 เชียงราย", "driver_name": "นายสมชาย", "active": True}
+            ]
+        },
+    )
+    assert r_ok.status_code == 200, r_ok.text
+    assert r_ok.json()["data"]["vehicles"][0]["license_plate"] == "นข 8888 เชียงราย"
+
+    r_cross = client.put(
+        "/v1/bundles/division-master/ฝว.",
+        headers=deputy_fb_h,
+        json={"default_overload_rate": 250},
+    )
+    assert r_cross.status_code == 403
+
+    # Admin can edit ฝว.
+    r_adm = client.put(
+        "/v1/bundles/division-master/ฝว.",
+        headers=admin_h,
+        json={"default_overload_rate": 200},
+    )
+    assert r_adm.status_code == 200
+
+
+

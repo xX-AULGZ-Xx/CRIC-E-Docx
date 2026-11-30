@@ -24,6 +24,50 @@ export type DocType =
   | "post_teaching_online"
   | "custom_template";
 
+export interface DivisionVehicleItem {
+  id: string;
+  vehicle_type: string;
+  license_plate: string;
+  driver_name: string;
+  active: boolean;
+  note?: string;
+}
+
+export interface DivisionCompanyItem {
+  id: string;
+  company_name: string;
+  company_address: string;
+  mentor_name: string;
+}
+
+export interface DivisionProjectItem {
+  id: string;
+  project_code: string;
+  project_name: string;
+  budget_allocated: number;
+}
+
+export interface DivisionMasterData {
+  "ฝบ."?: {
+    vehicles: DivisionVehicleItem[];
+    repair_locations: string[];
+  };
+  "ฝว."?: {
+    companies: DivisionCompanyItem[];
+    default_semester: string;
+    default_overload_rate: number;
+  };
+  "ฝก."?: {
+    student_groups: string[];
+    support_templates: string[];
+  };
+  "ฝย."?: {
+    budget_year_be: number;
+    projects: DivisionProjectItem[];
+  };
+  [key: string]: Record<string, unknown> | undefined;
+}
+
 export interface DraftPersonnelRecord {
   id: string;
   first_name: string;
@@ -1023,6 +1067,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ id: id || null, form_type: formType, division_code: divisionCode, subject, payload, convert_pdf: convertPdf }),
     }),
+  getDivisionMaster: () =>
+    apiFetch<{ data: DivisionMasterData; editable_divisions: string[] }>("/v1/bundles/division-master"),
+  updateDivisionMaster: (divisionCode: string, payload: Record<string, unknown>) =>
+    apiFetch<{ ok: boolean; division_code: string; data: Record<string, unknown> }>(
+      `/v1/bundles/division-master/${encodeURIComponent(divisionCode)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      }
+    ),
   listQaTools: () =>
     apiFetch<{
       tools: Array<{

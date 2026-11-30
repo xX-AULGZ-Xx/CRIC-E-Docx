@@ -7,7 +7,7 @@ import { ArrowLeft, Download, Eye, FileCheck2, FolderPlus, ImagePlus, Loader2, P
 import { DocumentPreviewPanel } from "@/components/DocumentPreviewPanel";
 import { NumericInput } from "@/components/NumericInput";
 import { ResponsivePreviewModal } from "@/components/ResponsivePreviewModal";
-import { api, API_BASE, CourseRecord, UserProfile } from "@/lib/api";
+import { api, API_BASE, CourseRecord, DivisionMasterData, UserProfile } from "@/lib/api";
 import { DIVISION_FORM_META, DivisionFormSlug } from "@/lib/divisionDocuments";
 import { toastError, toastInfo, toastSuccess } from "@/lib/swal";
 
@@ -190,6 +190,8 @@ export default function DivisionDynamicFormPage() {
   const [overloadDirector, setOverloadDirector] = useState("");
   const [overloadWeeks, setOverloadWeeks] = useState<OverloadWeek[]>([emptyOverloadWeek(1, 200)]);
   const [myCourses, setMyCourses] = useState<CourseRecord[]>([]);
+  const [divisionMaster, setDivisionMaster] = useState<DivisionMasterData | null>(null);
+  const [editableDivisions, setEditableDivisions] = useState<string[]>([]);
 
   // Internship Supervision
   const [companyName, setCompanyName] = useState("");
@@ -292,6 +294,26 @@ export default function DivisionDynamicFormPage() {
     if (slug === "overload_teaching") {
       api.listCourses(true).then((res) => setMyCourses(res.courses || [])).catch(() => {});
     }
+
+    const loadMaster = () => {
+      api
+        .getDivisionMaster()
+        .then((res) => {
+          setDivisionMaster(res.data || {});
+          setEditableDivisions(res.editable_divisions || []);
+          const editIdCheck = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null;
+          if (!editIdCheck) {
+            const fw = res.data?.["ฝว."];
+            if (fw?.default_semester) setSemester(fw.default_semester);
+            if (fw?.default_overload_rate) setOverloadDefaultRate(Number(fw.default_overload_rate));
+            const fy = res.data?.["ฝย."];
+            if (fy?.budget_year_be) setBudgetYearBe(Number(fy.budget_year_be));
+          }
+        })
+        .catch(() => {});
+    };
+    loadMaster();
+    window.addEventListener("cric-user-changed", loadMaster);
 
     const editId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null;
     if (editId) {
@@ -714,6 +736,39 @@ export default function DivisionDynamicFormPage() {
             <div className="space-y-3 p-4">
               {slug === "vehicle_request" && (
                 <>
+                  {(divisionMaster?.["ฝบ."]?.vehicles || []).filter((v) => v.active !== false).length > 0 && (
+                    <div className="rounded-md border border-blue-200 bg-[#EFF6FF] p-2.5">
+                      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                        <label className="font-semibold text-[#1E3A8A]">เลือกรถราชการประจำวิทยาลัย (จากข้อมูลฝ่ายบริหารทรัพยากร)</label>
+                        {editableDivisions.includes("ฝบ.") && (
+                          <Link href="/divisions/manage?div=%E0%B8%9D%E0%B8%9A." className="text-[11px] font-semibold text-[#1D4ED8] underline">
+                            จัดการรายการรถราชการ
+                          </Link>
+                        )}
+                      </div>
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const veh = (divisionMaster?.["ฝบ."]?.vehicles || []).find((v) => v.id === e.target.value);
+                          if (!veh) return;
+                          setVehicleType(veh.vehicle_type);
+                          setLicensePlate(veh.license_plate);
+                          if (veh.driver_name) setDriverName(veh.driver_name);
+                        }}
+                        className="ledger-input bg-white py-1.5 text-xs"
+                      >
+                        <option value="">-- เลือกรถราชการเพื่อเติมข้อมูลอัตโนมัติ (หรือกรอกเองด้านล่าง) --</option>
+                        {(divisionMaster?.["ฝบ."]?.vehicles || [])
+                          .filter((v) => v.active !== false)
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.vehicle_type} {v.license_plate ? `• ทะเบียน ${v.license_plate}` : ""}{" "}
+                              {v.driver_name ? `(พขร. ${v.driver_name})` : ""}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div className="sm:col-span-2">
                       <label className="mb-1 block font-semibold text-[#475569]">วัตถุประสงค์การใช้รถ</label>
@@ -1564,6 +1619,29 @@ export default function DivisionDynamicFormPage() {
 
               {slug === "internship_supervision" && (
                 <>
+                  {(divisionMaster?.["ฝว."]?.companies || []).length > 0 && (
+                    <div className="rounded-md border border-indigo-200 bg-indigo-50/70 p-2.5">
+                      <label className="mb-1 block font-semibold text-indigo-900">เลือกสถานประกอบการจากฐานข้อมูลฝ่ายวิชาการ</label>
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const comp = (divisionMaster?.["ฝว."]?.companies || []).find((c) => c.id === e.target.value);
+                          if (!comp) return;
+                          setCompanyName(comp.company_name);
+                          setCompanyAddress(comp.company_address);
+                          setMentorName(comp.mentor_name);
+                        }}
+                        className="ledger-input bg-white py-1.5 text-xs"
+                      >
+                        <option value="">-- เลือกสถานประกอบการเพื่อเติมข้อมูลอัตโนมัติ --</option>
+                        {(divisionMaster?.["ฝว."]?.companies || []).map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.company_name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block font-semibold text-[#475569]">ภาคเรียน / ปีการศึกษา</label>
@@ -1662,6 +1740,29 @@ export default function DivisionDynamicFormPage() {
 
               {slug === "project_summary" && (
                 <>
+                  {(divisionMaster?.["ฝย."]?.projects || []).length > 0 && (
+                    <div className="rounded-md border border-amber-200 bg-amber-50/70 p-2.5">
+                      <label className="mb-1 block font-semibold text-amber-900">เลือกโครงการจากฐานข้อมูลฝ่ายยุทธศาสตร์และแผนงาน</label>
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const proj = (divisionMaster?.["ฝย."]?.projects || []).find((p) => p.id === e.target.value);
+                          if (!proj) return;
+                          setProjectName(proj.project_name);
+                          setProjectCode(proj.project_code);
+                          setBudgetAllocated(Number(proj.budget_allocated || 0));
+                        }}
+                        className="ledger-input bg-white py-1.5 text-xs"
+                      >
+                        <option value="">-- เลือกโครงการเพื่อเติมข้อมูลอัตโนมัติ --</option>
+                        {(divisionMaster?.["ฝย."]?.projects || []).map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.project_code ? `[${p.project_code}] ` : ""}{p.project_name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div className="sm:col-span-2">
                       <label className="mb-1 block font-semibold text-[#475569]">ชื่อโครงการ</label>

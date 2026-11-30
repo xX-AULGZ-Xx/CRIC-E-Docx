@@ -387,3 +387,104 @@ def submit_bundle_workflow(doc_id: str, body: BundleSubmitRequest, x_user_email:
     if updated:
         notify_workflow_event("submitted", updated, actor_tag)
     return {"document": updated}
+
+
+DIVISION_CODES = ("ฝบ.", "ฝว.", "ฝก.", "ฝย.")
+
+DEFAULT_DIVISION_MASTER: dict[str, dict[str, Any]] = {
+    "ฝบ.": {
+        "vehicles": [
+            {
+                "id": "veh-van-01",
+                "vehicle_type": "รถยนต์ราชการ (รถตู้)",
+                "license_plate": "นข 1234 เชียงราย",
+                "driver_name": "",
+                "active": True,
+                "note": "รถตู้โดยสาร 11 ที่นั่ง",
+            },
+            {
+                "id": "veh-pickup-01",
+                "vehicle_type": "รถยนต์ราชการ (รถกระบะ 4 ประตู)",
+                "license_plate": "กฉ 5678 เชียงราย",
+                "driver_name": "",
+                "active": True,
+                "note": "รถกระบะบรรทุก/เดินทาง",
+            },
+        ],
+        "repair_locations": [
+            "อาคารอำนวยการ",
+            "ห้องประชุมกันเกรา",
+            "แผนกวิชาเทคโนโลยีธุรกิจดิจิทัล",
+            "แผนกวิชาช่างยนต์",
+        ],
+    },
+    "ฝว.": {
+        "companies": [],
+        "default_semester": "2/2569",
+        "default_overload_rate": 200,
+    },
+    "ฝก.": {
+        "student_groups": ["ปวช.1", "ปวช.2", "ปวช.3", "ปวส.1", "ปวส.2"],
+        "support_templates": [
+            "ติดตามดูแลด้านการมาเรียนและให้คำปรึกษารายบุคคล",
+            "ประสานงานแนะแนวและพิจารณาทุนการศึกษา",
+        ],
+    },
+    "ฝย.": {
+        "budget_year_be": 2570,
+        "projects": [],
+    },
+}
+
+
+def _can_edit_division(user: dict[str, Any], division_code: str) -> bool:
+    role = str(user.get("role") or "")
+    if role in ("admin", "saraban_admin", "director"):
+        return True
+    user_divs = {str(d).strip() for d in (user.get("division_codes") or []) if str(d).strip()}
+    if user.get("division_code"):
+        user_divs.add(str(user["division_code"]).strip())
+    head_units = [str(u).strip() for u in (user.get("head_units") or []) if str(u).strip()]
+    return division_code in user_divs and (role == "deputy_director" or len(head_units) > 0)
+
+
+def _load_division_master() -> dict[str, dict[str, Any]]:
+    stored = db.get_setting_json("division_master_data", {}) or {}
+    merged: dict[str, dict[str, Any]] = {}
+    for code, defaults in DEFAULT_DIVISION_MASTER.items():
+        saved_block = stored.get(code) if isinstance(stored.get(code), dict) else {}
+        merged[code] = {**defaults, **saved_block}
+    return merged
+
+
+@router.get("/division-master")
+def get_division_master_data(x_user_email: str | None = Header(default=None)):
+    user = resolve_current_user(x_user_email)
+    data = _load_division_master()
+    editable = [c for c in DIVISION_CODES if _can_edit_division(user, c)]
+    return {"data": data, "editable_divisions": editable}
+
+
+@router.put("/division-master/{division_code}")
+def update_division_master_data(
+    division_code: str,
+    body: dict[str, Any],
+    x_user_email: str | None = Header(default=None),
+):
+    user = resolve_current_user(x_user_email)
+    if division_code not in DEFAULT_DIVISION_MASTER:
+        raise HTTPException(status_code=400, detail=f"ไม่พบรหัสฝ่าย {division_code}")
+    if not _can_edit_division(user, division_code):
+        raise HTTPException(status_code=403, detail=f"เฉพาะรองฯ ฝ่าย หัวหน้างานในฝ่าย {division_code} หรือผู้ดูแลระบบเท่านั้นที่แก้ไขข้อมูลได้")
+    current = _load_division_master()
+    allowed_keys = set(DEFAULT_DIVISION_MASTER[division_code].keys())
+    updated_block = dict(current[division_code])
+    for k, v in body.items():
+        if k in allowed_keys:
+            updated_block[k] = v
+    current[division_code] = updated_block
+    actor = str(user.get("email") or user.get("username") or "user")
+    db.set_setting("division_master_data", current, actor)
+    db.add_audit_log(None, actor, "division_master_updated", {"division_code": division_code})
+    return {"ok": True, "division_code": division_code, "data": updated_block}
+
